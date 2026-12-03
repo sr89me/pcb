@@ -214,12 +214,11 @@ function doPost(e) {
         function updateLoginPreview() {
             if (!idInput || !previewEl) return;
             const info = assignExamByStudentId(idInput.value);
-            if (!info.valid) {
-                previewEl.textContent = idInput.value.trim() ? 'Mã sinh viên cần có ít nhất 2 chữ số.' : '';
-                return;
+            if (!info.valid && idInput.value.trim()) {
+                previewEl.textContent = 'Mã sinh viên cần có ít nhất 2 chữ số.';
+            } else {
+                previewEl.textContent = '';
             }
-            const remNote = info.remainder === 0 ? 'dư 0 → Quy đổi Đề 06' : `dư ${info.remainder} → Đề 0${info.examId}`;
-            previewEl.textContent = `📌 2 số cuối: ${info.lastTwoStr} | ${info.lastTwo} ÷ 7 ${remNote}`;
         }
 
         idInput?.addEventListener('input', updateLoginPreview);
@@ -345,12 +344,10 @@ function doPost(e) {
 
         box.innerHTML = `
             <div style="background:#eff6ff; border:1.5px solid #93c5fd; border-radius:10px; padding:0.85rem;">
-                <div style="font-size:0.74rem; color:#1e40af; font-weight:700; text-transform:uppercase;">Mã đề ngẫu nhiên theo MSSV</div>
+                <div style="font-size:0.74rem; color:#1e40af; font-weight:700; text-transform:uppercase;">Đề thi được giao</div>
                 <div style="font-size:1.35rem; font-weight:800; color:#1d4ed8; margin-top:2px;">Đề ${ex.code}</div>
                 <div style="font-size:0.8rem; font-weight:700; color:var(--text-main); margin-top:4px;">${escapeHtml(ex.shortName)}</div>
                 <div style="font-size:0.76rem; color:var(--text-muted); margin-top:6px; line-height:1.45; background:#ffffff; padding:6px 8px; border-radius:6px; border:1px solid #dbeafe;">
-                    <div>• 2 số cuối MSSV: <strong>${escapeHtml(info.lastTwoStr)}</strong></div>
-                    <div>• Phép chia: <strong>${info.lastTwo} ÷ 7</strong> dư <strong>${info.remainder}</strong>${info.remainder === 0 ? ' (→ Đề 06)' : ''}</div>
                     <div>• Kích thước PCB: <strong>${ex.targetWidthMm} × ${ex.targetHeightMm} mm</strong></div>
                     <div>• Thời gian: <strong>${ex.duration}</strong></div>
                 </div>
