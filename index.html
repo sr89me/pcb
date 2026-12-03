@@ -1,0 +1,569 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+    <title>Kiểm tra thực hành Thiết kế mạch in - 7090324</title>
+    <link rel="stylesheet" href="static/css/styles.css?v=20261203_v2">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Fira+Code:wght@400;500;600&display=swap" rel="stylesheet">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+</head>
+<body>
+
+    <!-- MODAL ĐĂNG NHẬP BẮT BUỘC CHO SINH VIÊN -->
+    <div id="loginModal" class="modal-overlay">
+        <div class="modal-card">
+            <div class="modal-header">
+                <div style="font-size: 2.5rem; margin-bottom: 0.4rem;">🔌</div>
+                <h2>Kiểm tra thực hành Thiết kế mạch in</h2>
+                <div style="font-size: 0.82rem; color: var(--accent-cyan); font-weight: 700; margin-top: 6px;">
+                    Trường Đại Học Mỏ - Địa Chất | Bộ môn Kỹ thuật Điện - Điện tử
+                </div>
+            </div>
+            <form id="loginForm" style="margin-top: 1.15rem;">
+                <div class="form-group">
+                    <label for="inputCourseCode">Học phần <span style="color:var(--accent-blue);">(Cố định)</span></label>
+                    <input type="text" id="inputCourseCode" class="form-control form-control-locked" value="7090324 - Thiết kế mạch in" readonly>
+                </div>
+                <div class="form-group">
+                    <label for="inputStudentName">Họ và Tên Sinh Viên <span style="color:red">*</span></label>
+                    <input type="text" id="inputStudentName" class="form-control" placeholder="Ví dụ: Nguyễn Văn Bách" required>
+                </div>
+                <div class="form-group">
+                    <label for="inputStudentId">Mã Sinh Viên <span style="color:red">*</span></label>
+                    <input type="text" id="inputStudentId" class="form-control" placeholder="Ví dụ: 2421060123" required>
+                </div>
+                <div class="form-group">
+                    <label for="inputLoginExam">Đề thi được giao</label>
+                    <select id="inputLoginExam" class="form-control">
+                        <option value="1">Đề 01: Mạch nguồn xung LM2596 (60×40 mm)</option>
+                        <option value="2">Đề 02: Module 2 MOSFET AOD4184 (68×30 mm)</option>
+                        <option value="3">Đề 03: Rơle thời gian NE555 5V/10A (68×30 mm)</option>
+                        <option value="4">Đề 04: Mạch nửa cầu LM5104 (60×40 mm)</option>
+                        <option value="5">Đề 05: Điều áp xoay chiều Triac (60×40 mm)</option>
+                        <option value="6">Đề 06: Bộ tạo xung PWM TL494 (60×40 mm)</option>
+                    </select>
+                </div>
+                <button type="submit" class="btn-primary" style="width:100%; padding:0.85rem; font-size:0.98rem;">
+                    Bắt Đầu Làm Bài &amp; Nộp File →
+                </button>
+            </form>
+        </div>
+    </div>
+
+    <!-- MODAL KHÓA PIN GIẢNG VIÊN -->
+    <div id="teacherPinModal" class="modal-overlay" style="display:none;">
+        <div class="modal-card" style="max-width: 400px;">
+            <div class="modal-header">
+                <div style="font-size: 2rem; margin-bottom: 0.4rem;">🔑</div>
+                <h2>Trang Quản Lý Giảng Viên</h2>
+                <p>Nhập Mã PIN Giảng Viên để theo dõi kết quả lớp và cấu hình đồng bộ từ xa</p>
+            </div>
+            <form id="teacherPinForm" style="margin-top: 1rem;">
+                <div class="form-group">
+                    <label for="inputTeacherPin">Mã PIN Giảng Viên</label>
+                    <input type="password" id="inputTeacherPin" class="form-control" placeholder="Nhập mã PIN..." required>
+                </div>
+                <div style="display:flex; gap:10px;">
+                    <button type="submit" class="btn-primary" style="flex:1;">Mở Khóa →</button>
+                    <button type="button" id="btnCancelTeacherPin" class="btn-secondary">Hủy</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- APP HEADER -->
+    <header class="app-header no-print">
+        <div class="brand-container">
+            <div class="brand-logo">PCB</div>
+            <div class="brand-title">
+                <h1>Kiểm tra thực hành Thiết kế mạch in</h1>
+                <p>Học phần: 7090324 - Thiết kế mạch in | Trường Đại Học Mỏ - Địa Chất</p>
+            </div>
+        </div>
+
+        <nav class="nav-tabs">
+            <button class="nav-tab active" data-target="workspace">📤 Nộp Bài &amp; Đánh Giá Chuẩn IPC</button>
+            <button class="nav-tab" data-target="ipc-standards">📐 Chuẩn IPC &amp; Công Cụ Tính</button>
+            <button class="nav-tab" data-target="teacher" style="color: var(--accent-amber);">🔑 Giảng Viên</button>
+        </nav>
+
+        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            <span id="cloudStatusBadge" class="badge badge-medium" style="cursor:pointer; padding:5px 10px;" title="Trạng thái đồng bộ Cloud Realtime (Nhấn để đồng bộ)">☁️ Cloud: Đang kết nối...</span>
+            <a id="driveStatusBadge" href="https://drive.google.com/drive/folders/1skEPjSOQSnhoEoO1HF1t1QeWq1Q_lfgt?usp=sharing" target="_blank" class="badge badge-easy" style="text-decoration:none; padding:5px 10px;" title="Mở thư mục Google Drive lưu bài của lớp">
+                📁 Drive Lưu Trữ Lớp
+            </a>
+            <button id="btnPrintPdfReport" class="btn-primary" style="background:linear-gradient(135deg, #d97706, #b45309); padding:0.45rem 0.9rem; font-size:0.8rem;">
+                🖨️ Xuất Báo Cáo PDF
+            </button>
+            <div class="user-profile">
+                <div class="user-avatar" id="studentAvatar">SV</div>
+                <div class="user-details">
+                    <strong id="studentNameDisplay">Sinh Viên</strong>
+                    <span id="studentIdDisplay">7090324 - Thiết kế mạch in</span>
+                </div>
+                <button class="btn-logout" id="btnLogout">Đổi SV</button>
+            </div>
+        </div>
+    </header>
+
+    <!-- MAIN CONTENT -->
+    <main class="main-container no-print">
+
+        <!-- TAB 1: WORKSPACE ĐỀ THI & UPLOAD 5 Ô -->
+        <section id="workspace" class="tab-content active">
+            <div class="pcb-workspace-grid">
+
+                <!-- Left Sidebar: 6 Midterm Exams -->
+                <aside class="ws-sidebar">
+                    <div class="ws-sidebar-header">
+                        <span>Đề Thi Giữa Kỳ (01 – 06)</span>
+                        <span class="badge badge-blue">7090324</span>
+                    </div>
+                    <div class="ws-lab-list" id="wsExamListSidebar">
+                        <!-- Rendered dynamically -->
+                    </div>
+                    <div style="padding: 0.75rem; border-top: 1px solid var(--border-color); background:#f8fafc; font-size:0.75rem; color:var(--text-muted);">
+                        <div><strong>Thư mục Drive sẽ tạo:</strong></div>
+                        <code id="sidebarTargetFolderPreview" style="display:block; margin-top:4px; color:#0f766e; word-break:break-all; font-family:'Fira Code', monospace;">...</code>
+                    </div>
+                </aside>
+
+                <!-- Right Main Area -->
+                <div>
+                    <!-- Exam Specification Card -->
+                    <div class="card-panel">
+                        <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:10px; border-bottom:1px solid var(--border-color); padding-bottom:0.85rem;">
+                            <div>
+                                <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+                                    <span id="examCodeBadge" class="badge badge-blue">Mã đề: 01</span>
+                                    <span id="examSizeBadge" class="badge badge-medium">Kích thước: 60 × 40 mm</span>
+                                    <span id="examDurationBadge" class="badge badge-easy">⏱️ 150 phút</span>
+                                </div>
+                                <h2 id="examTitleDisplay" style="font-size:1.22rem; margin-top:6px; color:var(--text-main);">Đề 01</h2>
+                                <p id="examSourceDisplay" style="font-size:0.82rem; color:var(--text-subtle);"></p>
+                            </div>
+                            <div style="text-align:right; font-size:0.78rem; color:var(--text-muted);">
+                                <div>Học phần: <strong>7090324 - Thiết kế mạch in</strong></div>
+                                <div>Phần mềm: <strong>Altium Designer</strong></div>
+                            </div>
+                        </div>
+
+                        <div class="exam-spec-grid">
+                            <div style="display:flex; flex-direction:column; gap:10px;">
+                                <div class="schematic-preview-box">
+                                    <div style="font-size:0.78rem; font-weight:700; color:var(--accent-blue); margin-bottom:6px;">
+                                        📐 SƠ ĐỒ NGUYÊN LÝ ĐỀ THI (Nhấn vào ảnh để phóng to)
+                                    </div>
+                                    <img id="examSchematicImg" src="" alt="Sơ đồ nguyên lý đề thi">
+                                </div>
+                                <div class="schematic-preview-box" style="padding:0.65rem;">
+                                    <div style="font-size:0.76rem; font-weight:700; color:var(--accent-cyan); margin-bottom:6px;">
+                                        🧩 MẪU MẠCH THỰC TẾ THAM KHẢO (Nhấn để phóng to)
+                                    </div>
+                                    <img id="examRefImg" src="" alt="Mẫu mạch thực tế" style="max-height:175px;">
+                                </div>
+                            </div>
+
+                            <div style="display:flex; flex-direction:column; gap:10px;">
+                                <div class="schematic-preview-box" style="padding:0.55rem;">
+                                    <div style="font-size:0.75rem; font-weight:700; color:var(--text-muted); margin-bottom:4px;">Kích thước bo mạch yêu cầu</div>
+                                    <img id="examSizeImg" src="" alt="Kích thước PCB" style="max-height:105px;">
+                                </div>
+                                <div class="constraint-box">
+                                    <strong style="color:var(--accent-blue);">🔩 Bảng ràng buộc kiểu chân (Footprint):</strong>
+                                    <table class="data-table" style="margin-top:6px; font-size:0.8rem;">
+                                        <thead>
+                                            <tr><th>Linh kiện / Khối</th><th>Kiểu chân yêu cầu</th></tr>
+                                        </thead>
+                                        <tbody id="examFootprintTableBody"></tbody>
+                                    </table>
+                                </div>
+                                <div class="constraint-box">
+                                    <strong style="color:var(--accent-blue);">📌 Ràng buộc &amp; Tiêu chí chuẩn IPC:</strong>
+                                    <ul id="examConstraintsList"></ul>
+                                </div>
+                            </div>
+                        </div>
+
+                        <details style="margin-top:0.85rem; background:#f8fafc; border:1px solid var(--border-color); border-radius:8px; padding:0.65rem 0.9rem; font-size:0.82rem;">
+                            <summary style="cursor:pointer; font-weight:700; color:var(--accent-cyan);">
+                                📋 Danh sách linh kiện &amp; Footprint cần có trong file Excel BoM
+                            </summary>
+                            <ul id="examExpectedPartsList" style="margin-top:0.5rem; padding-left:1.25rem; color:var(--text-muted);"></ul>
+                        </details>
+                    </div>
+
+                    <!-- 5-SLOT UPLOAD SECTION -->
+                    <div class="card-panel">
+                        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+                            <div>
+                                <h3 style="font-size:1.1rem; color:var(--text-main);">📂 Khu Vực Upload Hồ Sơ Thiết Kế Altium (5 Hạng Mục Bắt Buộc)</h3>
+                                <p style="font-size:0.82rem; color:var(--text-muted);">
+                                    Chọn hoặc kéo-thả đúng file vào từng ô dưới đây. Thư mục <strong id="inlineFolderNamePreview">Tên_MSSV</strong> sẽ được tạo tự động trên Google Drive để lưu trữ và chấm điểm theo chuẩn IPC.
+                                </p>
+                            </div>
+                            <button type="button" id="btnClearAllUploads" class="btn-secondary" style="font-size:0.78rem; color:#dc2626; border-color:#fecaca;">
+                                🗑️ Xóa File Đã Chọn
+                            </button>
+                        </div>
+
+                        <div class="upload-slots-grid" id="uploadSlotsGrid">
+                            <!-- Slot 1: Schematic Screenshot -->
+                            <div class="upload-slot-card" data-slot="schematic">
+                                <div>
+                                    <div class="slot-header">
+                                        <div style="display:flex; align-items:center; gap:8px;">
+                                            <span class="slot-number">1</span>
+                                            <span class="slot-title">Ảnh Sơ đồ nguyên lý</span>
+                                        </div>
+                                        <span class="badge badge-medium" id="badge-schematic">Chưa chọn</span>
+                                    </div>
+                                    <div class="slot-accept">Ảnh cắt màn hình Schematic (.png, .jpg, .webp)</div>
+                                </div>
+                                <div class="slot-drop-area" onclick="document.getElementById('file-schematic').click()">
+                                    📷 Nhấn chọn hoặc kéo thả ảnh Schematic vào đây
+                                </div>
+                                <input type="file" id="file-schematic" accept="image/*" multiple style="display:none;">
+                                <div class="slot-file-list" id="list-schematic"></div>
+                                <div class="slot-thumb-grid" id="thumbs-schematic"></div>
+                            </div>
+
+                            <!-- Slot 2: PCB Layout Screenshot -->
+                            <div class="upload-slot-card" data-slot="layout">
+                                <div>
+                                    <div class="slot-header">
+                                        <div style="display:flex; align-items:center; gap:8px;">
+                                            <span class="slot-number">2</span>
+                                            <span class="slot-title">Ảnh Sơ đồ PCB Layout</span>
+                                        </div>
+                                        <span class="badge badge-medium" id="badge-layout">Chưa chọn</span>
+                                    </div>
+                                    <div class="slot-accept">Ảnh cắt màn hình Layout 2D/3D (.png, .jpg, .webp)</div>
+                                </div>
+                                <div class="slot-drop-area" onclick="document.getElementById('file-layout').click()">
+                                    🖥️ Nhấn chọn ảnh Layout (Top / Bottom / 3D)
+                                </div>
+                                <input type="file" id="file-layout" accept="image/*" multiple style="display:none;">
+                                <div class="slot-file-list" id="list-layout"></div>
+                                <div class="slot-thumb-grid" id="thumbs-layout"></div>
+                            </div>
+
+                            <!-- Slot 3: Excel BoM -->
+                            <div class="upload-slot-card" data-slot="bom">
+                                <div>
+                                    <div class="slot-header">
+                                        <div style="display:flex; align-items:center; gap:8px;">
+                                            <span class="slot-number">3</span>
+                                            <span class="slot-title">File Excel BoM</span>
+                                        </div>
+                                        <span class="badge badge-medium" id="badge-bom">Chưa chọn</span>
+                                    </div>
+                                    <div class="slot-accept">Bill of Materials xuất từ Altium (.xlsx, .xls, .csv)</div>
+                                </div>
+                                <div class="slot-drop-area" onclick="document.getElementById('file-bom').click()">
+                                    📊 Nhấn chọn hoặc kéo thả file Excel BoM
+                                </div>
+                                <input type="file" id="file-bom" accept=".xlsx,.xls,.csv" style="display:none;">
+                                <div class="slot-file-list" id="list-bom"></div>
+                            </div>
+
+                            <!-- Slot 4: Gerber Files -->
+                            <div class="upload-slot-card" data-slot="gerber">
+                                <div>
+                                    <div class="slot-header">
+                                        <div style="display:flex; align-items:center; gap:8px;">
+                                            <span class="slot-number">4</span>
+                                            <span class="slot-title">File Gerber &amp; NC Drill</span>
+                                        </div>
+                                        <span class="badge badge-medium" id="badge-gerber">Chưa chọn</span>
+                                    </div>
+                                    <div class="slot-accept">File nén .zip hoặc các lớp (.gtl, .gbl, .gko, .txt...)</div>
+                                </div>
+                                <div class="slot-drop-area" onclick="document.getElementById('file-gerber').click()">
+                                    ⚙️ Nhấn chọn file Gerber (.zip hoặc nhiều lớp lẻ)
+                                </div>
+                                <input type="file" id="file-gerber" accept=".zip,.rar,.gbr,.gtl,.gbl,.gts,.gbs,.gto,.gbo,.gm1,.gm2,.gko,.txt,.drl,.xln" multiple style="display:none;">
+                                <div class="slot-file-list" id="list-gerber"></div>
+                            </div>
+
+                            <!-- Slot 5: Original Altium Project -->
+                            <div class="upload-slot-card" data-slot="project">
+                                <div>
+                                    <div class="slot-header">
+                                        <div style="display:flex; align-items:center; gap:8px;">
+                                            <span class="slot-number">5</span>
+                                            <span class="slot-title">File Project Altium gốc</span>
+                                        </div>
+                                        <span class="badge badge-medium" id="badge-project">Chưa chọn</span>
+                                    </div>
+                                    <div class="slot-accept">Thư mục nén .zip/.rar hoặc các file .PrjPcb, .SchDoc, .PcbDoc</div>
+                                </div>
+                                <div class="slot-drop-area" onclick="document.getElementById('file-project').click()">
+                                    📦 Nhấn chọn file Project Altium gốc (.zip / .PrjPcb...)
+                                </div>
+                                <input type="file" id="file-project" accept=".zip,.rar,.7z,.prjpcb,.schdoc,.pcbdoc,.schlib,.pcblib" multiple style="display:none;">
+                                <div class="slot-file-list" id="list-project"></div>
+                            </div>
+                        </div>
+
+                        <!-- Notes & Actions -->
+                        <div style="margin-top: 1rem;">
+                            <label for="inputDesignNotes" style="font-size:0.84rem; font-weight:700; color:var(--text-muted); display:block; margin-bottom:4px;">
+                                📝 Ghi chú kỹ thuật của sinh viên (Độ rộng dây nguồn/tín hiệu, Clearance, DRC đã kiểm tra...):
+                            </label>
+                            <textarea id="inputDesignNotes" class="form-control" rows="2" placeholder="Ví dụ: Em thiết kế bo 2 lớp, dây tín hiệu 10 mil, dây nguồn 50 mil, Clearance 10 mil, đã chạy DRC 0 lỗi và phủ đồng GND Top/Bottom..."></textarea>
+                        </div>
+
+                        <!-- Progress Box -->
+                        <div id="uploadProgressBox" style="display:none; margin-top:1rem; background:#eff6ff; border:1px solid #93c5fd; border-radius:8px; padding:0.75rem 1rem;">
+                            <div style="display:flex; justify-content:space-between; font-size:0.84rem; font-weight:700; color:#1e3a8a;">
+                                <span id="uploadProgressText">Đang xử lý...</span>
+                                <span id="uploadProgressPct">0%</span>
+                            </div>
+                            <div style="height:8px; background:#dbeafe; border-radius:999px; overflow:hidden; margin-top:6px;">
+                                <div id="uploadProgressBar" style="height:100%; width:0%; background:linear-gradient(90deg, #2563eb, #059669); transition:width 0.25s;"></div>
+                            </div>
+                        </div>
+
+                        <div style="display:flex; gap:10px; flex-wrap:wrap; margin-top:1.1rem; align-items:center; justify-content:space-between;">
+                            <div style="font-size:0.8rem; color:var(--text-subtle);">
+                                ☁️ Lưu trữ tự động tại Google Drive:
+                                <a href="https://drive.google.com/drive/folders/1skEPjSOQSnhoEoO1HF1t1QeWq1Q_lfgt?usp=sharing" target="_blank" style="color:var(--accent-blue); font-weight:600;">Thư mục GV (7090324)</a>
+                                <span id="gasConfigIndicator" style="margin-left:6px;"></span>
+                            </div>
+                            <div style="display:flex; gap:10px; flex-wrap:wrap;">
+                                <button type="button" id="btnDryRunGrade" class="btn-secondary">
+                                    📊 Kiểm Tra &amp; Chấm Thử (Chuẩn IPC)
+                                </button>
+                                <button type="button" id="btnSubmitToDriveAndGrade" class="btn-primary" style="background:linear-gradient(135deg, #059669, #0d9488); padding:0.75rem 1.35rem;">
+                                    🚀 Nộp Bài Lên Drive &amp; Chấm Điểm
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- IPC Grading Output Container -->
+                    <div id="gradeResultContainer"></div>
+                </div>
+            </div>
+        </section>
+
+        <!-- TAB 2: IPC STANDARDS & TRACE WIDTH CALCULATOR -->
+        <section id="ipc-standards" class="tab-content">
+            <div class="card-panel">
+                <h2 style="font-size:1.25rem; color:var(--text-main); margin-bottom:0.35rem;">🧮 Công Cụ Tính Độ Rộng Đường Mạch Theo Chuẩn IPC-2152 / IPC-2221</h2>
+                <p style="font-size:0.84rem; color:var(--text-muted); margin-bottom:1rem;">
+                    Sinh viên tra cứu nhanh bề rộng đường đồng tối thiểu trước khi đi dây trong Altium Designer.
+                </p>
+                <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap:12px; align-items:end; background:#f8fafc; padding:1rem; border-radius:10px; border:1px solid var(--border-color);">
+                    <div class="form-group" style="margin-bottom:0;">
+                        <label for="calcCurrent">Dòng điện I (Ampe)</label>
+                        <input type="number" id="calcCurrent" class="form-control" value="3.0" step="0.1" min="0.1">
+                    </div>
+                    <div class="form-group" style="margin-bottom:0;">
+                        <label for="calcCopper">Độ dày đồng (oz)</label>
+                        <select id="calcCopper" class="form-control">
+                            <option value="1" selected>1 oz (35 µm - Tiêu chuẩn)</option>
+                            <option value="2">2 oz (70 µm - Dòng lớn)</option>
+                            <option value="0.5">0.5 oz (17.5 µm)</option>
+                        </select>
+                    </div>
+                    <div class="form-group" style="margin-bottom:0;">
+                        <label for="calcTemp">Độ tăng nhiệt ΔT (°C)</label>
+                        <input type="number" id="calcTemp" class="form-control" value="10" step="1" min="5">
+                    </div>
+                    <div class="form-group" style="margin-bottom:0;">
+                        <label for="calcLayer">Vị trí lớp đồng</label>
+                        <select id="calcLayer" class="form-control">
+                            <option value="external" selected>Lớp ngoài (Top / Bottom)</option>
+                            <option value="internal">Lớp trong (Internal)</option>
+                        </select>
+                    </div>
+                    <div style="background:#eff6ff; border:1.5px solid #93c5fd; border-radius:10px; padding:0.65rem 0.9rem; text-align:center;">
+                        <div style="font-size:0.74rem; color:#1e40af; font-weight:700;">BỀ RỘNG TỐI THIỂU</div>
+                        <div id="calcResultDisplay" style="font-size:1.15rem; font-weight:800; color:#1d4ed8;">1.38 mm (54.4 mil)</div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="ipc-grid" id="ipcRefGrid"></div>
+
+            <div class="card-panel" style="margin-top:1rem;">
+                <h3 style="font-size:1.05rem; color:var(--accent-cyan); margin-bottom:0.5rem;">📤 Hướng Dẫn Xuất Đúng 5 File Từ Altium Designer Để Nộp Thi</h3>
+                <ol style="padding-left:1.3rem; font-size:0.85rem; color:var(--text-muted); line-height:1.7;">
+                    <li><strong>Ảnh Sơ đồ nguyên lý:</strong> Mở file <code>.SchDoc</code>, nhấn phím <code>V</code> → <code>F</code> (Fit Document) và chụp rõ toàn bộ sơ đồ.</li>
+                    <li><strong>Ảnh Sơ đồ Layout:</strong> Mở file <code>.PcbDoc</code>, chụp ảnh chế độ 2D (thấy rõ Top/Bottom Layer, Polygon Pour, Silkscreen) và có thể chụp thêm 3D (<code>3</code>).</li>
+                    <li><strong>File Excel BoM:</strong> Trên Schematic hoặc PCB, chọn <code>Reports</code> → <code>Bill of Materials</code> → tích chọn cột <em>Designator, Comment, Footprint, Quantity</em> → Export định dạng <code>.xlsx</code> hoặc <code>.csv</code>.</li>
+                    <li><strong>File Gerber &amp; NC Drill:</strong> Trên file <code>.PcbDoc</code>, chọn <code>File</code> → <code>Fabrication Outputs</code> → <code>Gerber Files</code> (Millimeters, 2:4 hoặc 2:5, các lớp Copper, Solder Mask, Silkscreen, Keep-Out/Mechanical) và <code>NC Drill Files</code> → nén chung vào 1 file <code>.zip</code>.</li>
+                    <li><strong>File Project gốc:</strong> Lưu toàn bộ (<code>Save All</code>), đặt tên Project theo <strong>TÊN CỦA SINH VIÊN</strong>, đóng gói thư mục Project thành file <code>.zip</code>.</li>
+                </ol>
+            </div>
+        </section>
+
+        <!-- TAB 3: TEACHER DASHBOARD -->
+        <section id="teacher" class="tab-content">
+            <div class="card-panel">
+                <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:2px solid var(--accent-amber); padding-bottom:0.85rem; margin-bottom:1rem; flex-wrap:wrap; gap:10px;">
+                    <div>
+                        <h2 style="font-size:1.25rem; color:var(--text-main);">🔑 TRANG GIẢNG VIÊN: THEO DÕI BÀI THI &amp; CHẤM ĐIỂM CHUẨN IPC</h2>
+                        <p style="font-size:0.84rem; color:var(--accent-cyan); font-weight:600;">
+                            Giảng viên: ThS. Nguyễn Tiến Sỹ | Học phần: 7090324 - Thiết kế mạch in
+                        </p>
+                    </div>
+                    <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+                        <span id="teacherCloudStatusPill" class="badge badge-medium" style="font-size:0.78rem;">⏳ Đang kiểm tra Cloud...</span>
+                        <div style="display:flex; align-items:center; gap:4px; font-size:0.78rem; background:#f1f5f9; padding:4px 8px; border-radius:8px; border:1px solid var(--border-color);">
+                            <label for="selectAutoRefresh">⏱️ Tự động cập nhật:</label>
+                            <select id="selectAutoRefresh" style="border:none; background:transparent; font-weight:700; cursor:pointer; outline:none;">
+                                <option value="0">Tắt</option>
+                                <option value="10" selected>10s</option>
+                                <option value="30">30s</option>
+                                <option value="60">60s</option>
+                            </select>
+                            <span id="autoRefreshCountdown" style="color:var(--accent-blue); font-weight:700; min-width:22px;"></span>
+                        </div>
+                        <button id="btnOpenSystemConfig" class="btn-primary" style="background:#4f46e5; font-size:0.8rem;">
+                            ⚙️ Cài Đặt Drive &amp; Cloud Từ Xa
+                        </button>
+                        <button id="btnCopyClassLink" class="btn-primary" style="background:#059669; font-size:0.8rem;">
+                            🔗 Copy Link Lớp Học Cho SV
+                        </button>
+                        <button id="btnExportCsv" class="btn-primary" style="background:#d97706; font-size:0.8rem;">
+                            📊 Xuất Bảng Điểm (CSV)
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Filters & Actions -->
+                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:1rem; background:#f8fafc; padding:0.75rem; border-radius:10px; border:1px solid var(--border-color);">
+                    <div style="display:flex; gap:8px; flex-wrap:wrap; flex:1;">
+                        <input type="text" id="teacherSearchInput" class="form-control" style="max-width:280px; padding:0.45rem 0.75rem; font-size:0.84rem;" placeholder="🔍 Tìm Mã SV, Họ tên...">
+                        <select id="teacherFilterExam" class="form-control" style="max-width:230px; padding:0.45rem 0.75rem; font-size:0.84rem;">
+                            <option value="all">Tất cả 6 Đề thi</option>
+                            <option value="1">Đề 01 (LM2596)</option>
+                            <option value="2">Đề 02 (2 MOSFET AOD4184)</option>
+                            <option value="3">Đề 03 (Rơle NE555)</option>
+                            <option value="4">Đề 04 (Half Bridge LM5104)</option>
+                            <option value="5">Đề 05 (Điều áp Triac)</option>
+                            <option value="6">Đề 06 (PWM TL494)</option>
+                        </select>
+                    </div>
+                    <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                        <button id="btnRefreshTeacherTable" class="btn-secondary">🔄 Làm Mới Dữ Liệu</button>
+                        <a href="https://drive.google.com/drive/folders/1skEPjSOQSnhoEoO1HF1t1QeWq1Q_lfgt?usp=sharing" target="_blank" class="btn-secondary" style="text-decoration:none;">
+                            📁 Mở Google Drive Gốc
+                        </a>
+                        <button id="btnClearTestSubmissions" class="btn-secondary" style="color:#dc2626; border-color:#fecaca;">
+                            🗑️ Xóa Dữ Liệu Test
+                        </button>
+                    </div>
+                </div>
+
+                <div style="overflow-x:auto;">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>STT</th>
+                                <th>Mã SV</th>
+                                <th>Họ và Tên</th>
+                                <th>Đề thi</th>
+                                <th>Kích thước Gerber</th>
+                                <th>Điểm (Thang 10)</th>
+                                <th>Trạng thái</th>
+                                <th>Folder Google Drive</th>
+                                <th>Thao tác</th>
+                            </tr>
+                        </thead>
+                        <tbody id="teacherTableBody">
+                            <tr><td colspan="9" style="text-align:center; color:var(--text-subtle);">Chưa có bài nộp nào.</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <!-- MODAL CẤU HÌNH GOOGLE DRIVE (GAS), FIREBASE & VISION -->
+    <div id="systemConfigModal" class="modal-overlay" style="display:none;">
+        <div class="modal-card" style="max-width:680px; text-align:left;">
+            <div class="modal-header" style="text-align:left; margin-bottom:1rem;">
+                <h2>⚙️ Cài Đặt Google Drive &amp; Đồng Bộ Từ Xa (GitHub Pages)</h2>
+                <p>Cấu hình kết nối thư mục Drive (<code>1skEPjSOQSnhoEoO1HF1t1QeWq1Q_lfgt</code>) và Firebase Realtime Database</p>
+            </div>
+
+            <div class="form-group">
+                <label for="inputGasUrl">1. Đường dẫn Google Apps Script Web App (Tự tạo folder Tên + MSSV trên Drive):</label>
+                <div style="display:flex; gap:8px;">
+                    <input type="text" id="inputGasUrl" class="form-control" style="font-family:'Fira Code', monospace; font-size:0.82rem;" placeholder="https://script.google.com/macros/s/.../exec">
+                    <button type="button" id="btnTestGasConnection" class="btn-secondary" style="white-space:nowrap;">🔍 Test Drive</button>
+                </div>
+                <div id="gasTestStatus" style="font-size:0.78rem; margin-top:4px;"></div>
+            </div>
+
+            <details style="background:#f8fafc; border:1px solid var(--border-color); border-radius:8px; padding:0.75rem 1rem; margin-bottom:1rem; font-size:0.82rem;">
+                <summary style="cursor:pointer; font-weight:700; color:var(--accent-blue);">
+                    📋 Hướng dẫn 2 phút kích hoạt tự động tạo Folder trên Google Drive của thầy
+                </summary>
+                <ol style="margin-top:0.5rem; padding-left:1.25rem; line-height:1.65; color:var(--text-muted);">
+                    <li>Mở <a href="https://script.google.com" target="_blank" style="color:var(--accent-blue);">script.google.com</a> bằng đúng tài khoản Google sở hữu thư mục Drive <code>1skEPjSOQSnhoEoO1HF1t1QeWq1Q_lfgt</code>.</li>
+                    <li>Tạo Project mới, dán toàn bộ code trong file <code>PCB_Web_App/google_drive_script/Code.gs</code> (hoặc bấm nút copy bên dưới).</li>
+                    <li>Nhấn <strong>Deploy → New deployment → Web app</strong>, chọn <em>Execute as: Me</em> và <em>Who has access: Anyone</em>.</li>
+                    <li>Copy link <code>.../exec</code> dán vào ô số 1 ở trên và nhấn <strong>Lưu Cấu Hình</strong>.</li>
+                </ol>
+                <button type="button" id="btnCopyGasCode" class="btn-secondary" style="margin-top:6px; font-size:0.78rem;">
+                    📋 Copy Mã Google Apps Script (Code.gs)
+                </button>
+            </details>
+
+            <div class="form-group">
+                <label for="inputFirebaseUrl">2. Firebase Realtime Database URL (Đồng bộ kết quả từ xa qua Internet / GitHub Pages):</label>
+                <input type="text" id="inputFirebaseUrl" class="form-control" style="font-family:'Fira Code', monospace; font-size:0.82rem;" placeholder="https://fpga-tangnano9k-default-rtdb.asia-southeast1.firebasedatabase.app">
+                <small style="color:var(--text-subtle); display:block; margin-top:3px;">
+                    Mặc định dùng chung Firebase Realtime Database (<code>/pcb_7090324_submissions</code>, tách biệt hoàn toàn với dữ liệu FPGA) để xem kết quả sinh viên từ xa mọi lúc mọi nơi.
+                </small>
+            </div>
+
+            <div class="form-group">
+                <label for="inputGeminiApiKey">3. Vision API Key (Tùy chọn — phân tích trực quan ảnh Schematic &amp; Layout PCB nâng cao):</label>
+                <input type="password" id="inputGeminiApiKey" class="form-control" style="font-family:'Fira Code', monospace; font-size:0.82rem;" placeholder="Để trống vẫn chấm tự động đầy đủ BoM / Gerber / Project / Chuẩn IPC">
+            </div>
+
+            <div style="display:flex; gap:10px; justify-content:flex-end; margin-top:1rem;">
+                <button type="button" id="btnCloseSystemConfig" class="btn-secondary">Đóng</button>
+                <button type="button" id="btnSaveSystemConfig" class="btn-primary">💾 Lưu Cấu Hình</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL CHI TIẾT BÀI NỘP (GIẢNG VIÊN) -->
+    <div id="submissionDetailModal" class="modal-overlay" style="display:none;">
+        <div class="modal-card" style="max-width:960px; text-align:left;">
+            <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:2px solid var(--accent-blue); padding-bottom:0.7rem; margin-bottom:1rem;">
+                <div>
+                    <h3 id="detailModalTitle" style="font-size:1.15rem; font-weight:800;">Chi tiết bài nộp</h3>
+                    <div id="detailModalSubtitle" style="font-size:0.82rem; color:var(--text-subtle);"></div>
+                </div>
+                <button type="button" id="btnCloseDetailModal" class="btn-secondary" style="color:#dc2626;">✕ Đóng</button>
+            </div>
+            <div id="detailModalBody"></div>
+        </div>
+    </div>
+
+    <!-- MODAL PHÓNG TO ẢNH -->
+    <div id="imageZoomModal" class="modal-overlay" style="display:none; cursor:zoom-out;" onclick="this.style.display='none'">
+        <img id="zoomedImgTag" src="" alt="Preview" style="max-width:94vw; max-height:92vh; border-radius:10px; background:#fff; padding:6px; box-shadow:0 20px 50px rgba(0,0,0,0.5);">
+    </div>
+
+    <!-- PRINTABLE PDF REPORT CONTAINER -->
+    <div id="pdfReportContainer" class="print-only"></div>
+
+    <script src="static/js/exams.js?v=20261203_v2"></script>
+    <script src="static/js/ipc_grader.js?v=20261203_v2"></script>
+    <script src="static/js/app.js?v=20261203_v2"></script>
+</body>
+</html>
