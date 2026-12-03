@@ -7,7 +7,7 @@
     <meta http-equiv="Pragma" content="no-cache">
     <meta http-equiv="Expires" content="0">
     <title>Kiểm tra thực hành Thiết kế mạch in - 7090324</title>
-    <link rel="stylesheet" href="static/css/styles.css?v=20261203_v3">
+    <link rel="stylesheet" href="static/css/styles.css?v=20261203_v5">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Fira+Code:wght@400;500;600&display=swap" rel="stylesheet">
@@ -461,14 +461,15 @@
                                 <th>Họ và Tên</th>
                                 <th>Đề thi</th>
                                 <th>Kích thước Gerber</th>
-                                <th>Điểm (Thang 10)</th>
+                                <th>Đề xuất IPC</th>
+                                <th>Điểm GV Chốt</th>
                                 <th>Trạng thái</th>
                                 <th>Folder Google Drive</th>
                                 <th>Thao tác</th>
                             </tr>
                         </thead>
                         <tbody id="teacherTableBody">
-                            <tr><td colspan="9" style="text-align:center; color:var(--text-subtle);">Chưa có bài nộp nào.</td></tr>
+                            <tr><td colspan="10" style="text-align:center; color:var(--text-subtle);">Chưa có bài nộp nào.</td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -564,17 +565,22 @@
         </div>
     </div>
 
-    <!-- MODAL CHI TIẾT BÀI NỘP (GIẢNG VIÊN) -->
-    <div id="submissionDetailModal" class="modal-overlay" style="display:none;">
-        <div class="modal-card" style="max-width:960px; text-align:left;">
-            <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:2px solid var(--accent-blue); padding-bottom:0.7rem; margin-bottom:1rem;">
+    <!-- STUDIO XEM FILE ONLINE & CHẤM ĐIỂM CHUYÊN NGHIỆP (GIẢNG VIÊN) -->
+    <div id="submissionDetailModal" class="modal-overlay" style="display:none; padding:0.65rem;">
+        <div class="modal-card studio-modal-card">
+            <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:2px solid var(--accent-blue); padding-bottom:0.55rem; margin-bottom:0.75rem; flex-wrap:wrap; gap:8px;">
                 <div>
-                    <h3 id="detailModalTitle" style="font-size:1.15rem; font-weight:800;">Chi tiết bài nộp</h3>
-                    <div id="detailModalSubtitle" style="font-size:0.82rem; color:var(--text-subtle);"></div>
+                    <h3 id="detailModalTitle" style="font-size:1.12rem; font-weight:800; color:var(--text-main);">Chi tiết bài nộp</h3>
+                    <div id="detailModalSubtitle" style="font-size:0.8rem; color:var(--text-subtle);"></div>
                 </div>
-                <button type="button" id="btnCloseDetailModal" class="btn-secondary" style="color:#dc2626;">✕ Đóng</button>
+                <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+                    <button type="button" id="btnPrevStudentStudio" class="btn-secondary" style="padding:4px 10px;">← SV Trước</button>
+                    <button type="button" id="btnNextStudentStudio" class="btn-secondary" style="padding:4px 10px;">SV Sau →</button>
+                    <a id="studioDriveFolderBtn" href="#" target="_blank" class="btn-primary" style="text-decoration:none; background:#059669; padding:5px 11px; font-size:0.78rem;">📁 Mở Drive ↗</a>
+                    <button type="button" id="btnCloseDetailModal" class="btn-secondary" style="color:#dc2626; padding:4px 10px;">✕ Đóng</button>
+                </div>
             </div>
-            <div id="detailModalBody"></div>
+            <div id="detailModalBody" style="flex:1; min-height:0; display:flex; flex-direction:column;"></div>
         </div>
     </div>
 
@@ -586,8 +592,9 @@
     <!-- PRINTABLE PDF RECEIPT CONTAINER -->
     <div id="pdfReportContainer" class="print-only"></div>
 
-    <script src="static/js/exams.js?v=20261203_v4"></script>
-    <script src="static/js/ipc_grader.js?v=20261203_v4"></script>
-    <script src="static/js/app.js?v=20261203_v4"></script>
+    <script src="static/js/exams.js?v=20261203_v5"></script>
+    <script src="static/js/ipc_grader.js?v=20261203_v5"></script>
+    <script src="static/js/gerber_viewer.js?v=20261203_v5"></script>
+    <script src="static/js/app.js?v=20261203_v5"></script>
 </body>
 </html>
