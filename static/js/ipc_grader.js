@@ -55,15 +55,28 @@ class IPCAutoGrader {
 
     parseRs274xText(text) {
         const up = text.toUpperCase();
-        const unit = up.includes('%MOIN') ? 'in' : 'mm';
+        const unit = (up.includes('%MOIN') || /\bG70\*/.test(up)) ? 'in' : 'mm';
         const toMm = unit === 'in' ? 25.4 : 1.0;
 
-        let xDec = 4, yDec = 4;
-        const fsMatch = up.match(/%FS[LT]?[AI]?X(\d)(\d)Y(\d)(\d)/);
+        let xInt = 2, xDec = 4, yInt = 2, yDec = 4;
+        let zeroMode = 'L';
+        const fsMatch = up.match(/%FS([LT])?([AI])?X(\d)(\d)Y(\d)(\d)/);
         if (fsMatch) {
-            xDec = parseInt(fsMatch[2], 10);
-            yDec = parseInt(fsMatch[4], 10);
+            zeroMode = fsMatch[1] || 'L';
+            xInt = parseInt(fsMatch[3], 10);
+            xDec = parseInt(fsMatch[4], 10);
+            yInt = parseInt(fsMatch[5], 10);
+            yDec = parseInt(fsMatch[6], 10);
         }
+
+        const decodeCoord = (raw, intDigits, decDigits) => {
+            const sign = raw.startsWith('-') ? -1 : 1;
+            let digits = raw.replace(/^[+-]/, '');
+            if (zeroMode === 'T') {
+                digits = digits.padEnd(intDigits + decDigits, '0');
+            }
+            return sign * (parseInt(digits, 10) / Math.pow(10, decDigits)) * toMm;
+        };
 
         const apertures = {};
         const apRegex = /%ADD(\d+)([CRO]),([0-9.]+)(?:X([0-9.]+))?/g;
@@ -93,8 +106,8 @@ class IPCAutoGrader {
             const ym = line.match(/Y([+-]?\d+)/);
             const opm = line.match(/D0([123])\*/);
 
-            if (xm) curX = (parseInt(xm[1], 10) / Math.pow(10, xDec)) * toMm;
-            if (ym) curY = (parseInt(ym[1], 10) / Math.pow(10, yDec)) * toMm;
+            if (xm) curX = decodeCoord(xm[1], xInt, xDec);
+            if (ym) curY = decodeCoord(ym[1], yInt, yDec);
 
             if (xm || ym) {
                 if (curX < minX) minX = curX;

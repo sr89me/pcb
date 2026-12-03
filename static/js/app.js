@@ -1032,6 +1032,7 @@ function doPost(e) {
             return (den > 0) ? (num / den) : fallback;
         };
         const savedEval = sub.teacher_eval || {};
+        const defNotes = savedEval.notes || {};
         const defScores = savedEval.rubric || {
             sch: Math.round(pickPts('schematic', 0.8) * 2.0 * 10) / 10,
             fp: Math.round(pickPts('bom', 0.8) * 2.5 * 10) / 10,
@@ -1141,33 +1142,41 @@ function doPost(e) {
                     <div class="rubric-item-row">
                         <label><span>1. Sơ đồ nguyên lý (Schematic) <small style="color:var(--text-subtle);">/2.0</small></span>
                         <input type="number" class="rubric-score-input" id="rScoreSch" min="0" max="2" step="0.25" value="${defScores.sch}"></label>
+                        <input type="text" id="rNoteSch" class="form-control" style="margin-top:4px; padding:4px 8px; font-size:0.76rem;" placeholder="Nhận xét mục 1 (vd: Đủ linh kiện, net rõ...)" value="${escapeHtml(defNotes.sch || '')}">
                     </div>
                     <div class="rubric-item-row">
                         <label><span>2. Bố trí &amp; Đúng Footprint (IPC-7351) <small style="color:var(--text-subtle);">/2.5</small></span>
                         <input type="number" class="rubric-score-input" id="rScoreFp" min="0" max="2.5" step="0.25" value="${defScores.fp}"></label>
+                        <input type="text" id="rNoteFp" class="form-control" style="margin-top:4px; padding:4px 8px; font-size:0.76rem;" placeholder="Nhận xét mục 2 (vd: Đúng SMD 0805, TO-252...)" value="${escapeHtml(defNotes.fp || '')}">
                     </div>
                     <div class="rubric-item-row">
                         <label><span>3. Đi dây, Độ rộng &amp; Phủ đồng (IPC-2152) <small style="color:var(--text-subtle);">/2.5</small></span>
                         <input type="number" class="rubric-score-input" id="rScoreRoute" min="0" max="2.5" step="0.25" value="${defScores.route}"></label>
+                        <input type="text" id="rNoteRoute" class="form-control" style="margin-top:4px; padding:4px 8px; font-size:0.76rem;" placeholder="Nhận xét mục 3 (vd: Dây nguồn to, góc 45°...)" value="${escapeHtml(defNotes.route || '')}">
                     </div>
                     <div class="rubric-item-row">
                         <label><span>4. Clearance, Silkscreen &amp; Size (IPC-2221) <small style="color:var(--text-subtle);">/1.5</small></span>
                         <input type="number" class="rubric-score-input" id="rScoreClear" min="0" max="1.5" step="0.25" value="${defScores.clear}"></label>
+                        <input type="text" id="rNoteClear" class="form-control" style="margin-top:4px; padding:4px 8px; font-size:0.76rem;" placeholder="Nhận xét mục 4 (vd: Đúng 60×40mm, chữ rõ...)" value="${escapeHtml(defNotes.clear || '')}">
                     </div>
                     <div class="rubric-item-row">
                         <label><span>5. Hồ sơ BoM, Gerber &amp; Project <small style="color:var(--text-subtle);">/1.5</small></span>
                         <input type="number" class="rubric-score-input" id="rScoreDocs" min="0" max="1.5" step="0.25" value="${defScores.docs}"></label>
+                        <input type="text" id="rNoteDocs" class="form-control" style="margin-top:4px; padding:4px 8px; font-size:0.76rem;" placeholder="Nhận xét mục 5 (vd: Đủ Gerber, BoM chuẩn...)" value="${escapeHtml(defNotes.docs || '')}">
                     </div>
 
                     <div>
-                        <label for="teacherRemarkInput" style="font-size:0.8rem; font-weight:700; color:var(--text-muted); display:block; margin-bottom:4px;">Nhận xét của Giảng viên:</label>
-                        <textarea id="teacherRemarkInput" class="form-control" rows="2" style="font-size:0.82rem;" placeholder="Nhập nhận xét chi tiết cho sinh viên...">${escapeHtml(savedEval.remark || '')}</textarea>
+                        <label for="teacherRemarkInput" style="font-size:0.8rem; font-weight:700; color:var(--text-muted); display:block; margin-bottom:4px;">Nhận xét tổng hợp của Giảng viên:</label>
+                        <textarea id="teacherRemarkInput" class="form-control" rows="2" style="font-size:0.82rem;" placeholder="Nhập nhận xét chung cho bài làm của sinh viên...">${escapeHtml(savedEval.remark || '')}</textarea>
                     </div>
 
                     <div style="display:flex; gap:6px;">
                         <button type="button" id="btnSaveTeacherGrade" class="btn-primary" style="flex:1; background:#059669;">💾 Lưu Điểm Chính Thức</button>
                         ${state.hasFlaskBackend ? `<button type="button" id="btnRegradeSubmission" class="btn-secondary" title="Phân tích lại tự động">🔄</button>` : ''}
                     </div>
+                    <button type="button" id="btnExportStudioExcel" class="btn-primary" style="width:100%; background:linear-gradient(135deg, #d97706, #b45309); font-size:0.82rem;">
+                        📊 Xuất File Excel Tổng Hợp Kết Quả (.xlsx)
+                    </button>
 
                     ${sub.notes ? `<div style="font-size:0.78rem; background:#f8fafc; padding:6px 8px; border-radius:6px; border:1px solid var(--border-color);"><strong>Ghi chú SV:</strong> ${escapeHtml(sub.notes)}</div>` : ''}
 
@@ -1207,6 +1216,13 @@ function doPost(e) {
                     clear: parseFloat(document.getElementById('rScoreClear').value) || 0,
                     docs: parseFloat(document.getElementById('rScoreDocs').value) || 0
                 },
+                notes: {
+                    sch: (document.getElementById('rNoteSch').value || '').trim(),
+                    fp: (document.getElementById('rNoteFp').value || '').trim(),
+                    route: (document.getElementById('rNoteRoute').value || '').trim(),
+                    clear: (document.getElementById('rNoteClear').value || '').trim(),
+                    docs: (document.getElementById('rNoteDocs').value || '').trim()
+                },
                 total_score: total,
                 status: statusSelect.value,
                 remark: document.getElementById('teacherRemarkInput').value.trim(),
@@ -1234,6 +1250,32 @@ function doPost(e) {
             } finally {
                 btn.disabled = false;
             }
+        });
+
+        document.getElementById('btnExportStudioExcel')?.addEventListener('click', () => {
+            // Đồng bộ nhanh giá trị đang nhập trên form của SV hiện tại vào bản xuất Excel
+            const liveTotal = updateRubricTotal();
+            sub.teacher_eval = {
+                rubric: {
+                    sch: parseFloat(document.getElementById('rScoreSch').value) || 0,
+                    fp: parseFloat(document.getElementById('rScoreFp').value) || 0,
+                    route: parseFloat(document.getElementById('rScoreRoute').value) || 0,
+                    clear: parseFloat(document.getElementById('rScoreClear').value) || 0,
+                    docs: parseFloat(document.getElementById('rScoreDocs').value) || 0
+                },
+                notes: {
+                    sch: (document.getElementById('rNoteSch').value || '').trim(),
+                    fp: (document.getElementById('rNoteFp').value || '').trim(),
+                    route: (document.getElementById('rNoteRoute').value || '').trim(),
+                    clear: (document.getElementById('rNoteClear').value || '').trim(),
+                    docs: (document.getElementById('rNoteDocs').value || '').trim()
+                },
+                total_score: liveTotal,
+                status: document.getElementById('rubricStatusSelect').value,
+                remark: document.getElementById('teacherRemarkInput').value.trim()
+            };
+            const currentList = state.cachedSubmissions.length ? state.cachedSubmissions : [sub];
+            exportTeacherResultsExcel(currentList);
         });
 
         document.getElementById('btnRegradeSubmission')?.addEventListener('click', async () => {
@@ -1624,6 +1666,145 @@ function doPost(e) {
         });
     }
 
+    function formatCriterionCell(score, maxScore, note, fallbackCheckMsg) {
+        const sStr = (score !== undefined && score !== '') ? `${score}/${maxScore}đ` : 'Chưa chấm';
+        const detail = note || fallbackCheckMsg || '';
+        return detail ? `${sStr} — ${detail}` : sStr;
+    }
+
+    function exportTeacherResultsExcel(list) {
+        const rowsSource = Array.isArray(list) ? list : [];
+        if (!rowsSource.length) {
+            alert('Chưa có dữ liệu bài nộp để xuất Excel!');
+            return;
+        }
+
+        const todayStr = new Date().toLocaleDateString('vi-VN');
+        const dateSlug = new Date().toISOString().slice(0, 10);
+
+        const summaryHeader = [
+            'STT',
+            'MSSV',
+            'Họ và Tên',
+            'Đề thi',
+            '1. Sơ đồ nguyên lý (/2.0) & Nhận xét',
+            '2. Bố trí & Footprint (/2.5) & Nhận xét',
+            '3. Đi dây & Phủ đồng (/2.5) & Nhận xét',
+            '4. Clearance, Silkscreen & Size (/1.5) & Nhận xét',
+            '5. Hồ sơ BoM, Gerber & Project (/1.5) & Nhận xét',
+            'Nhận xét chung của Giảng viên',
+            'Điểm cuối cùng (/10)',
+            'Trạng thái',
+            'Link Google Drive'
+        ];
+
+        const summaryRows = rowsSource.map((s, i) => {
+            const g = s.grade || {};
+            const te = s.teacher_eval || {};
+            const rb = te.rubric || {};
+            const nt = te.notes || {};
+            const checks = g.checks || [];
+            const findAutoMsg = (kw) => (checks.find(c => (c.standard || '').toLowerCase().includes(kw) || (c.name || '').toLowerCase().includes(kw)) || {}).msg || '';
+
+            const finalScore = (te.total_score !== undefined && te.total_score !== '')
+                ? Number(te.total_score)
+                : (g.score_10 !== undefined ? Number(g.score_10) : '');
+
+            return [
+                i + 1,
+                String(s.student_id || ''),
+                s.student_name || '',
+                `Đề ${s.exam_code || String(s.exam_id).padStart(2, '0')} - ${s.exam_title || ''}`,
+                formatCriterionCell(rb.sch, 2.0, nt.sch, findAutoMsg('schematic')),
+                formatCriterionCell(rb.fp, 2.5, nt.fp, findAutoMsg('bom')),
+                formatCriterionCell(rb.route, 2.5, nt.route, findAutoMsg('2152')),
+                formatCriterionCell(rb.clear, 1.5, nt.clear, findAutoMsg('kích thước')),
+                formatCriterionCell(rb.docs, 1.5, nt.docs, findAutoMsg('project')),
+                te.remark || g.summary || '',
+                finalScore,
+                te.status || 'Chờ chấm',
+                s.drive_folder_url || COURSE_INFO.driveFolderUrl
+            ];
+        });
+
+        if (window.XLSX) {
+            const wb = window.XLSX.utils.book_new();
+
+            // Sheet 1: Bảng tổng hợp nhận xét kèm điểm + điểm cuối cùng
+            const sheet1Data = [
+                ['TRƯỜNG ĐẠI HỌC MỎ - ĐỊA CHẤT | KHOA CƠ - ĐIỆN | BỘ MÔN KỸ THUẬT ĐIỆN - ĐIỆN TỬ'],
+                ['BẢNG TỔNG HỢP KẾT QUẢ CHẤM ĐIỂM THỰC HÀNH — HỌC PHẦN: 7090324 - THIẾT KẾ MẠCH IN'],
+                [`Giảng viên chấm bài: ThS. Nguyễn Tiến Sỹ | Ngày xuất: ${todayStr} | Tổng số sinh viên: ${rowsSource.length}`],
+                [],
+                summaryHeader,
+                ...summaryRows
+            ];
+            const ws1 = window.XLSX.utils.aoa_to_sheet(sheet1Data);
+            ws1['!merges'] = [
+                { s: { r: 0, c: 0 }, e: { r: 0, c: 12 } },
+                { s: { r: 1, c: 0 }, e: { r: 1, c: 12 } },
+                { s: { r: 2, c: 0 }, e: { r: 2, c: 12 } }
+            ];
+            ws1['!cols'] = [
+                { wch: 6 }, { wch: 14 }, { wch: 24 }, { wch: 30 },
+                { wch: 32 }, { wch: 32 }, { wch: 32 }, { wch: 32 }, { wch: 32 },
+                { wch: 36 }, { wch: 16 }, { wch: 14 }, { wch: 42 }
+            ];
+            window.XLSX.utils.book_append_sheet(wb, ws1, 'Tong_Hop_Cham_Diem');
+
+            // Sheet 2: Tách cột điểm số riêng để tiện thống kê/tính toán
+            const detailHeader = [
+                'STT', 'MSSV', 'Họ và Tên', 'Đề thi',
+                'Điểm Mục 1 (/2.0)', 'Nhận xét Mục 1',
+                'Điểm Mục 2 (/2.5)', 'Nhận xét Mục 2',
+                'Điểm Mục 3 (/2.5)', 'Nhận xét Mục 3',
+                'Điểm Mục 4 (/1.5)', 'Nhận xét Mục 4',
+                'Điểm Mục 5 (/1.5)', 'Nhận xét Mục 5',
+                'Nhận xét chung', 'Điểm cuối cùng (/10)', 'Trạng thái'
+            ];
+            const detailRows = rowsSource.map((s, i) => {
+                const g = s.grade || {};
+                const te = s.teacher_eval || {};
+                const rb = te.rubric || {};
+                const nt = te.notes || {};
+                const finalScore = (te.total_score !== undefined && te.total_score !== '')
+                    ? Number(te.total_score)
+                    : (g.score_10 !== undefined ? Number(g.score_10) : '');
+                return [
+                    i + 1, String(s.student_id || ''), s.student_name || '', `Đề ${s.exam_code || s.exam_id}`,
+                    rb.sch ?? '', nt.sch || '',
+                    rb.fp ?? '', nt.fp || '',
+                    rb.route ?? '', nt.route || '',
+                    rb.clear ?? '', nt.clear || '',
+                    rb.docs ?? '', nt.docs || '',
+                    te.remark || '', finalScore, te.status || 'Chờ chấm'
+                ];
+            });
+            const ws2 = window.XLSX.utils.aoa_to_sheet([detailHeader, ...detailRows]);
+            ws2['!cols'] = [
+                { wch: 6 }, { wch: 14 }, { wch: 24 }, { wch: 12 },
+                { wch: 14 }, { wch: 26 }, { wch: 14 }, { wch: 26 },
+                { wch: 14 }, { wch: 26 }, { wch: 14 }, { wch: 26 },
+                { wch: 14 }, { wch: 26 }, { wch: 34 }, { wch: 16 }, { wch: 14 }
+            ];
+            window.XLSX.utils.book_append_sheet(wb, ws2, 'Chi_Tiet_Diem_So');
+
+            window.XLSX.writeFile(wb, `Tong_Hop_Cham_Diem_PCB_7090324_${dateSlug}.xlsx`);
+            return;
+        }
+
+        // Fallback CSV nếu offline không tải được SheetJS
+        let csv = '\uFEFF' + summaryHeader.map(h => `"${h}"`).join(',') + '\r\n';
+        summaryRows.forEach(r => {
+            csv += r.map((v, idx) => `"${String(idx === 1 ? `'${v}` : v).replace(/"/g, '""')}"`).join(',') + '\r\n';
+        });
+        const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = `Tong_Hop_Cham_Diem_PCB_7090324_${dateSlug}.csv`;
+        a.click();
+    }
+
     function initTeacherDashboard() {
         document.getElementById('btnCloseDetailModal')?.addEventListener('click', () => {
             document.getElementById('submissionDetailModal').style.display = 'none';
@@ -1646,40 +1827,7 @@ function doPost(e) {
         });
 
         document.getElementById('btnExportCsv')?.addEventListener('click', () => {
-            if (!state.cachedSubmissions.length) {
-                alert('Chưa có dữ liệu để xuất CSV!');
-                return;
-            }
-            let csv = '\uFEFFSTT,Mã SV,Họ và Tên,Học phần,Đề thi,Đề xuất IPC,Điểm GV Chốt (Thang 10),Schematic (/2),Footprint (/2.5),Đi dây (/2.5),Clearance (/1.5),Hồ sơ (/1.5),Trạng thái,Nhận xét GV,Link Google Drive,Thời gian nộp\r\n';
-            state.cachedSubmissions.forEach((s, i) => {
-                const g = s.grade || {};
-                const te = s.teacher_eval || {};
-                const rb = te.rubric || {};
-                const row = [
-                    i + 1,
-                    `'${s.student_id}`,
-                    s.student_name,
-                    '7090324 - Thiết kế mạch in',
-                    `Đề 0${s.exam_id} (Mã ${s.exam_code || ''})`,
-                    g.score_10 ?? 0,
-                    te.total_score !== undefined ? te.total_score : '',
-                    rb.sch ?? '',
-                    rb.fp ?? '',
-                    rb.route ?? '',
-                    rb.clear ?? '',
-                    rb.docs ?? '',
-                    te.status || 'Chờ chấm',
-                    te.remark || '',
-                    s.drive_folder_url || COURSE_INFO.driveFolderUrl,
-                    s.submitted_at ? new Date(s.submitted_at).toLocaleString('vi-VN') : ''
-                ];
-                csv += row.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',') + '\r\n';
-            });
-            const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-            const a = document.createElement('a');
-            a.href = URL.createObjectURL(blob);
-            a.download = `Bang_Diem_7090324_${new Date().toISOString().slice(0, 10)}.csv`;
-            a.click();
+            exportTeacherResultsExcel(state.cachedSubmissions);
         });
 
         document.getElementById('btnClearTestSubmissions')?.addEventListener('click', async () => {
