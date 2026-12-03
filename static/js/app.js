@@ -1089,7 +1089,7 @@ function doPost(e) {
                             <div id="gbMeasureBanner" style="display:none; background:#eff6ff; border:1px solid #93c5fd; color:#1e3a8a; border-radius:6px; padding:5px 10px; font-size:0.78rem; margin-bottom:6px; font-weight:700;"></div>
                             <div id="gbStatusBanner" style="font-size:0.82rem; color:var(--text-muted); margin-bottom:6px;">Nhấn để nạp file Gerber...</div>
                             <div class="gerber-workspace-split">
-                                <canvas id="studioGerberCanvas" width="840" height="470" style="width:100%; height:auto; border-radius:8px; border:1px solid #334155; cursor:grab;"></canvas>
+                                <canvas id="studioGerberCanvas" width="1200" height="680" style="width:100%; height:auto; max-height:calc(100vh - 235px); border-radius:8px; border:1px solid #334155; cursor:grab; background:#090d16;"></canvas>
                                 <div class="gerber-layer-panel">
                                     <div style="font-weight:700; color:#38bdf8; margin-bottom:6px;">Lớp Gerber &amp; Khoan</div>
                                     <div style="display:flex; flex-wrap:wrap; gap:4px; margin-bottom:8px;">
@@ -1112,7 +1112,7 @@ function doPost(e) {
                                 </div>
                             </div>
                             <div id="bomFootprintMatchBar" style="margin-bottom:0.6rem; font-size:0.78rem;"></div>
-                            <div id="bomTableContainer" style="max-height:420px; overflow:auto; border:1px solid var(--border-color); border-radius:8px; background:#fff;">
+                            <div id="bomTableContainer" style="max-height:calc(100vh - 250px); overflow:auto; border:1px solid var(--border-color); border-radius:8px; background:#fff;">
                                 <div style="padding:1rem; color:var(--text-subtle); font-size:0.84rem;">⏳ Đang đọc bảng Excel BoM...</div>
                             </div>
                         </div>
@@ -1351,7 +1351,8 @@ function doPost(e) {
                     <label class="gerber-layer-item">
                         <input type="checkbox" data-ly-idx="${i}" ${ly.visible ? 'checked' : ''}>
                         <span class="gerber-color-dot" style="background:${ly.color};"></span>
-                        <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="${escapeHtml(ly.filename)}">${escapeHtml(ly.label)}</span>
+                        <span style="flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="${escapeHtml(ly.filename)}">${escapeHtml(ly.label)}</span>
+                        <span style="color:#94a3b8; font-size:0.7rem;">${ly.primitives.length}</span>
                     </label>
                 `).join('');
                 layerBox.querySelectorAll('input[type="checkbox"]').forEach(cb => {
