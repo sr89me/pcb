@@ -1,14 +1,14 @@
 /**
  * MAIN APP CONTROLLER - 7090324 THIẾT KẾ MẠCH IN
- * Kiểm tra thực hành Thiết kế mạch in:
- * - Đăng nhập Họ tên + MSSV (Học phần cố định 7090324 - Thiết kế mạch in)
- * - 6 đề thi giữa kỳ mới cập nhật (150 phút) + Bảng ràng buộc Footprint
- * - Upload 5 hạng mục + Tự động tạo thư mục Google Drive + Đồng bộ Cloud Realtime (GitHub Pages)
- * - Đánh giá tự động theo tiêu chuẩn IPC & DFM + Xuất báo cáo PDF / CSV
+ * - Giao đề tự động theo MSSV: lấy 2 chữ số cuối chia 7 lấy dư (1-6 -> Đề 01-06; dư 0 -> Đề 06)
+ * - Sinh viên upload 5 ô file lên Google Drive (thư mục Họ tên_MSSV)
+ * - Chức năng kiểm tra, chấm thử & chấm điểm theo chuẩn IPC nằm hoàn toàn trong Trang Giảng Viên
+ * - Đồng bộ kết quả từ xa qua Firebase Realtime Database (GitHub Pages: pcb.sr89.me)
  */
 
 document.addEventListener('DOMContentLoaded', () => {
     const DEFAULT_FIREBASE_DB_URL = 'https://fpga-tangnano9k-default-rtdb.asia-southeast1.firebasedatabase.app';
+    const DEFAULT_GAS_URL = 'https://script.google.com/macros/s/AKfycbw4Zq_qquuU0Rs5yOfasG-GtNlWlGcr_xEr5s7NymAA12uf6BU18u6DgEOGBTF5ASzI/exec';
     const FIREBASE_PCB_NODE = 'pcb_7090324_submissions';
 
     const GAS_SOURCE_TEMPLATE = `const ROOT_FOLDER_ID = '1skEPjSOQSnhoEoO1HF1t1QeWq1Q_lfgt';
@@ -65,7 +65,7 @@ function doPost(e) {
 
     const state = {
         student: JSON.parse(localStorage.getItem('pcb_student')) || null,
-        currentExamId: Number(localStorage.getItem('pcb_current_exam')) || 1,
+        currentExamId: 1,
         slots: {
             schematic: [],
             layout: [],
@@ -92,10 +92,26 @@ function doPost(e) {
             .replace(/'/g, '&#039;');
     }
 
+    /**
+     * Lấy 2 chữ số cuối của Mã SV chia cho 7 lấy số dư -> Mã đề (1..6; nếu dư 0 quy đổi Đề 06)
+     */
+    function assignExamByStudentId(studentId) {
+        const digits = String(studentId || '').replace(/\D/g, '');
+        if (digits.length < 2) {
+            return { valid: false, lastTwoStr: '', lastTwo: 0, remainder: 1, examId: 1 };
+        }
+        const lastTwoStr = digits.slice(-2);
+        const lastTwo = parseInt(lastTwoStr, 10);
+        const remainder = lastTwo % 7;
+        const examId = remainder === 0 ? 6 : remainder;
+        return { valid: true, lastTwoStr, lastTwo, remainder, examId };
+    }
+
     function getSysConfig() {
+        const savedGas = (localStorage.getItem('pcb_gas_url') || '').trim();
         const savedFb = (localStorage.getItem('pcb_firebase_url') || '').trim().replace(/\/+$/, '');
         return {
-            gasUrl: (localStorage.getItem('pcb_gas_url') || '').trim(),
+            gasUrl: savedGas || DEFAULT_GAS_URL,
             firebaseUrl: savedFb || DEFAULT_FIREBASE_DB_URL,
             geminiKey: (localStorage.getItem('pcb_gemini_key') || '').trim()
         };
@@ -170,11 +186,9 @@ function doPost(e) {
         if (!el) return;
         const { gasUrl } = getSysConfig();
         if (gasUrl) {
-            el.innerHTML = '<span class="badge badge-easy">✓ Đã kết nối Google Drive Auto-Folder</span>';
-        } else if (state.hasFlaskBackend) {
-            el.innerHTML = '<span class="badge badge-medium">💾 Lưu cục bộ + Sẵn sàng gắn GAS Drive</span>';
+            el.innerHTML = '<span class="badge badge-easy">✓ Đã kết nối Google Drive tự động</span>';
         } else {
-            el.innerHTML = '<span class="badge badge-medium">⚠️ Chưa gắn link GAS Drive (Cài trong Trang Giảng Viên)</span>';
+            el.innerHTML = '<span class="badge badge-medium">⚠️ Chưa có đường dẫn Google Drive</span>';
         }
     }
 
@@ -183,19 +197,40 @@ function doPost(e) {
     }
 
     // ---------------------------------------------------------
-    // 1. LOGIN MODAL (FIXED COURSE CODE 7090324)
+    // 1. LOGIN MODAL (AUTO ASSIGN EXAM BY MSSV % 7)
     // ---------------------------------------------------------
     function initLogin() {
         const modal = document.getElementById('loginModal');
         const form = document.getElementById('loginForm');
         const courseInput = document.getElementById('inputCourseCode');
+        const idInput = document.getElementById('inputStudentId');
+        const previewEl = document.getElementById('loginExamPreview');
+
         if (courseInput) {
             courseInput.value = COURSE_INFO.displayLabel;
             courseInput.readOnly = true;
         }
 
+        function updateLoginPreview() {
+            if (!idInput || !previewEl) return;
+            const info = assignExamByStudentId(idInput.value);
+            if (!info.valid) {
+                previewEl.textContent = idInput.value.trim() ? 'Mã sinh viên cần có ít nhất 2 chữ số.' : '';
+                return;
+            }
+            const remNote = info.remainder === 0 ? 'dư 0 → Quy đổi Đề 06' : `dư ${info.remainder} → Đề 0${info.examId}`;
+            previewEl.textContent = `📌 2 số cuối: ${info.lastTwoStr} | ${info.lastTwo} ÷ 7 ${remNote}`;
+        }
+
+        idInput?.addEventListener('input', updateLoginPreview);
+
         function refreshStudentHeader() {
             if (!state.student) return;
+            const info = assignExamByStudentId(state.student.id);
+            state.currentExamId = info.examId;
+            state.student.examMeta = info;
+            localStorage.setItem('pcb_current_exam', String(state.currentExamId));
+
             const nameEl = document.getElementById('studentNameDisplay');
             const idEl = document.getElementById('studentIdDisplay');
             const avatarEl = document.getElementById('studentAvatar');
@@ -223,26 +258,34 @@ function doPost(e) {
             e.preventDefault();
             const name = document.getElementById('inputStudentName').value.trim();
             const id = document.getElementById('inputStudentId').value.trim();
-            const examId = Number(document.getElementById('inputLoginExam').value) || 1;
-            if (!name || !id) {
-                alert('Vui lòng nhập đầy đủ Họ và tên và Mã sinh viên!');
+            const info = assignExamByStudentId(id);
+            if (!name || !info.valid) {
+                alert('Vui lòng nhập đầy đủ Họ tên và Mã sinh viên hợp lệ (có ít nhất 2 chữ số)!');
                 return;
             }
-            state.student = { name, id, courseCode: COURSE_INFO.displayLabel };
+            state.student = { name, id, courseCode: COURSE_INFO.displayLabel, examMeta: info };
+            state.currentExamId = info.examId;
             localStorage.setItem('pcb_student', JSON.stringify(state.student));
-            state.currentExamId = examId;
-            localStorage.setItem('pcb_current_exam', String(examId));
+            localStorage.setItem('pcb_current_exam', String(state.currentExamId));
             modal.style.display = 'none';
             refreshStudentHeader();
-            renderExamSidebar();
+            renderAssignedExamSidebar();
             renderExamDetail();
+
+            // Hiện biên nhận nếu SV này đã nộp bài cho đề này
+            const subKey = `${ipcGraderEngine.stripAccents(id)}_de${String(info.examId).padStart(2, '0')}`;
+            if (state.localSubmissions[subKey]) {
+                renderStudentReceipt(state.localSubmissions[subKey]);
+            } else {
+                document.getElementById('studentReceiptContainer').innerHTML = '';
+            }
         });
 
         document.getElementById('btnLogout')?.addEventListener('click', () => {
             if (state.student) {
                 document.getElementById('inputStudentName').value = state.student.name || '';
                 document.getElementById('inputStudentId').value = state.student.id || '';
-                document.getElementById('inputLoginExam').value = String(state.currentExamId || 1);
+                updateLoginPreview();
             }
             modal.style.display = 'flex';
         });
@@ -290,36 +333,34 @@ function doPost(e) {
     }
 
     // ---------------------------------------------------------
-    // 3. EXAM SIDEBAR & SPECIFICATION RENDERING
+    // 3. ASSIGNED EXAM SIDEBAR & SPECIFICATION RENDERING
     // ---------------------------------------------------------
-    function renderExamSidebar() {
-        const list = document.getElementById('wsExamListSidebar');
-        if (!list) return;
-        list.innerHTML = PCB_EXAMS.map(ex => {
-            const subKey = state.student ? `${ipcGraderEngine.stripAccents(state.student.id)}_de${String(ex.id).padStart(2, '0')}` : '';
-            const rec = state.localSubmissions[subKey];
-            const active = ex.id === state.currentExamId;
-            return `
-                <div class="ws-lab-item ${active ? 'active' : ''}" data-exam-id="${ex.id}">
-                    <div class="ws-lab-item-title">${escapeHtml(ex.shortName)}</div>
-                    <div class="ws-lab-item-sub">
-                        <span>Mã đề ${ex.code} • ${ex.targetWidthMm}×${ex.targetHeightMm}mm</span>
-                        <span style="color:${rec ? 'var(--accent-green)' : 'var(--text-subtle)'}; font-weight:700;">
-                            ${rec ? `✓ ${rec.grade?.score_10 ?? '-'}/10` : 'Chưa nộp'}
-                        </span>
-                    </div>
-                </div>
-            `;
-        }).join('');
+    function renderAssignedExamSidebar() {
+        const box = document.getElementById('assignedExamSidebarInfo');
+        if (!box) return;
+        const ex = getCurrentExam();
+        const info = state.student ? assignExamByStudentId(state.student.id) : { valid: true, lastTwoStr: '01', lastTwo: 1, remainder: 1, examId: 1 };
+        const subKey = state.student ? `${ipcGraderEngine.stripAccents(state.student.id)}_de${String(ex.id).padStart(2, '0')}` : '';
+        const isSubmitted = Boolean(state.localSubmissions[subKey]);
 
-        list.querySelectorAll('.ws-lab-item').forEach(item => {
-            item.addEventListener('click', () => {
-                state.currentExamId = Number(item.dataset.examId);
-                localStorage.setItem('pcb_current_exam', String(state.currentExamId));
-                renderExamSidebar();
-                renderExamDetail();
-            });
-        });
+        box.innerHTML = `
+            <div style="background:#eff6ff; border:1.5px solid #93c5fd; border-radius:10px; padding:0.85rem;">
+                <div style="font-size:0.74rem; color:#1e40af; font-weight:700; text-transform:uppercase;">Mã đề ngẫu nhiên theo MSSV</div>
+                <div style="font-size:1.35rem; font-weight:800; color:#1d4ed8; margin-top:2px;">Đề ${ex.code}</div>
+                <div style="font-size:0.8rem; font-weight:700; color:var(--text-main); margin-top:4px;">${escapeHtml(ex.shortName)}</div>
+                <div style="font-size:0.76rem; color:var(--text-muted); margin-top:6px; line-height:1.45; background:#ffffff; padding:6px 8px; border-radius:6px; border:1px solid #dbeafe;">
+                    <div>• 2 số cuối MSSV: <strong>${escapeHtml(info.lastTwoStr)}</strong></div>
+                    <div>• Phép chia: <strong>${info.lastTwo} ÷ 7</strong> dư <strong>${info.remainder}</strong>${info.remainder === 0 ? ' (→ Đề 06)' : ''}</div>
+                    <div>• Kích thước PCB: <strong>${ex.targetWidthMm} × ${ex.targetHeightMm} mm</strong></div>
+                    <div>• Thời gian: <strong>${ex.duration}</strong></div>
+                </div>
+                <div style="margin-top:8px;">
+                    <span class="badge ${isSubmitted ? 'badge-easy' : 'badge-medium'}" style="width:100%; justify-content:center; padding:5px;">
+                        ${isSubmitted ? '✓ Đã nộp bài lên Google Drive' : '○ Chưa nộp bài'}
+                    </span>
+                </div>
+            </div>
+        `;
     }
 
     function renderExamDetail() {
@@ -456,12 +497,12 @@ function doPost(e) {
                 state.slots[s] = [];
                 renderSlotUI(s);
             });
-            document.getElementById('gradeResultContainer').innerHTML = '';
+            document.getElementById('studentReceiptContainer').innerHTML = '';
         });
     }
 
     // ---------------------------------------------------------
-    // 5. GOOGLE DRIVE UPLOAD (GAS) + CLOUD SYNC + IPC GRADING
+    // 5. GOOGLE DRIVE UPLOAD + SILENT EVALUATION FOR TEACHER
     // ---------------------------------------------------------
     function setProgress(visible, text = '', pct = 0) {
         const box = document.getElementById('uploadProgressBox');
@@ -473,37 +514,6 @@ function doPost(e) {
         if (txt) txt.textContent = text;
         if (pctEl) pctEl.textContent = `${Math.round(pct)}%`;
         if (bar) bar.style.width = `${Math.round(pct)}%`;
-    }
-
-    function buildVietnameseTextReport(record) {
-        const g = record.grade || {};
-        const lines = [
-            '======================================================================',
-            'BÁO CÁO ĐÁNH GIÁ THỰC HÀNH THIẾT KẾ MẠCH IN (7090324)',
-            'Trường Đại Học Mỏ - Địa Chất | Bộ môn Kỹ thuật Điện - Điện tử',
-            '======================================================================',
-            `Họ và tên sinh viên : ${record.student_name}`,
-            `Mã sinh viên        : ${record.student_id}`,
-            `Học phần            : 7090324 - Thiết kế mạch in`,
-            `Đề thi              : ${record.exam_title} (Mã đề: ${record.exam_code})`,
-            `Thời gian nộp bài   : ${new Date(record.submitted_at).toLocaleString('vi-VN')}`,
-            '----------------------------------------------------------------------',
-            `ĐIỂM THỰC HÀNH (THANG 10): ${g.score_10} / 10  (${g.score_100} / 100)`,
-            `TRẠNG THÁI               : ${g.status}`,
-            `PHƯƠNG PHÁP ĐÁNH GIÁ     : ${g.ai_mode}`,
-            `NHẬN XÉT CHUNG           : ${g.summary}`,
-            '----------------------------------------------------------------------',
-            'CHI TIẾT KIỂM TRA THEO TIÊU CHUẨN IPC & DFM:'
-        ];
-        (g.checks || []).forEach((c, idx) => {
-            lines.push(`${idx + 1}. [${c.pass ? 'ĐẠT' : 'LƯU Ý'}] ${c.standard} - ${c.name} (${c.points}): ${c.msg}`);
-        });
-        if ((g.improvements || []).length) {
-            lines.push('----------------------------------------------------------------------');
-            lines.push('KHUYẾN NGHỊ HOÀN THIỆN:');
-            g.improvements.forEach(imp => lines.push(`- ${imp}`));
-        }
-        return lines.join('\n');
     }
 
     async function uploadAllToGoogleDrive(gasUrl, record) {
@@ -542,8 +552,8 @@ function doPost(e) {
 
         for (let i = 0; i < allUploads.length; i++) {
             const { file, prefix } = allUploads[i];
-            const pct = 35 + ((i + 1) / Math.max(1, allUploads.length)) * 50;
-            setProgress(true, `Đang đẩy lên Google Drive (${i + 1}/${allUploads.length}): ${file.name}`, pct);
+            const pct = 30 + ((i + 1) / Math.max(1, allUploads.length)) * 60;
+            setProgress(true, `Đang tải lên Google Drive (${i + 1}/${allUploads.length}): ${file.name}`, pct);
             const b64 = await ipcGraderEngine.fileToBase64(file);
             const upResp = await fetch(gasUrl, {
                 method: 'POST',
@@ -563,18 +573,6 @@ function doPost(e) {
             }
         }
 
-        setProgress(true, 'Đang lưu báo cáo đánh giá chuẩn IPC vào thư mục Drive...', 90);
-        await fetch(gasUrl, {
-            method: 'POST',
-            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-            body: JSON.stringify({
-                action: 'saveReport',
-                folderId,
-                reportText: buildVietnameseTextReport(record),
-                reportJson: record
-            })
-        });
-
         return initData.studentFolderUrl || initData.examFolderUrl || COURSE_INFO.driveFolderUrl;
     }
 
@@ -592,6 +590,7 @@ function doPost(e) {
             notes: record.notes,
             submitted_at: record.submitted_at,
             drive_folder_url: record.drive_folder_url,
+            files: record.files,
             grade: record.grade
         };
         try {
@@ -606,79 +605,40 @@ function doPost(e) {
         }
     }
 
-    function renderGradeResultCard(record) {
-        const container = document.getElementById('gradeResultContainer');
-        if (!container || !record || !record.grade) return;
-        const g = record.grade;
-        const gerber = g.metrics?.gerber || {};
-        const bom = g.metrics?.bom || {};
-        const proj = g.metrics?.project || {};
-        const circleBg = g.score_100 >= 80 ? 'linear-gradient(135deg, #059669, #0d9488)' :
-                         g.score_100 >= 50 ? 'linear-gradient(135deg, #2563eb, #0284c7)' :
-                         'linear-gradient(135deg, #dc2626, #b91c1c)';
-
-        const checksHtml = (g.checks || []).map(c => `
-            <div class="grade-check-item ${c.pass ? 'ok' : 'warn'}">
-                <div style="display:flex; justify-content:space-between; gap:8px; font-weight:700;">
-                    <span>${c.pass ? '✅' : '⚠️'} ${escapeHtml(c.standard)}</span>
-                    <span class="badge ${c.pass ? 'badge-easy' : 'badge-hard'}">${escapeHtml(c.points || '')}</span>
-                </div>
-                <div style="font-weight:600; color:var(--text-main); margin-top:3px;">${escapeHtml(c.name)}</div>
-                <div style="color:var(--text-muted); margin-top:2px;">${escapeHtml(c.msg)}</div>
-            </div>
-        `).join('');
-
-        const driveBanner = record.drive_folder_url ? `
-            <div style="background:#f0fdf4; border:1px solid #86efac; border-radius:8px; padding:0.7rem 1rem; margin-top:0.85rem; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-                <span style="font-size:0.84rem; color:#166534;">
-                    📁 <strong>Thư mục lưu bài trên Google Drive:</strong> ${escapeHtml(record.student_name)}_${escapeHtml(record.student_id)}
-                </span>
-                <a href="${escapeHtml(record.drive_folder_url)}" target="_blank" class="btn-primary" style="background:#15803d; padding:0.4rem 0.85rem; font-size:0.78rem; text-decoration:none;">
-                    Mở Thư Mục Drive ↗
-                </a>
-            </div>
-        ` : '';
+    function renderStudentReceipt(record) {
+        const container = document.getElementById('studentReceiptContainer');
+        if (!container || !record) return;
+        const f = record.files || {};
+        const countFiles = ['schematic', 'layout', 'bom', 'gerber', 'project']
+            .map(k => (f[k] || []).length)
+            .reduce((a, b) => a + b, 0);
 
         container.innerHTML = `
-            <div class="grade-result-card ${g.isPass ? 'pass' : 'fail'}">
-                <div style="display:flex; gap:1rem; align-items:center; flex-wrap:wrap;">
-                    <div class="grade-score-circle" style="background:${circleBg};">
-                        <span style="font-size:1.55rem; line-height:1;">${g.score_10}</span>
-                        <span style="font-size:0.7rem; opacity:0.9;">/ 10 điểm</span>
+            <div class="grade-result-card pass">
+                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+                    <div>
+                        <span class="badge badge-easy">✅ NỘP BÀI THÀNH CÔNG</span>
+                        <h3 style="font-size:1.1rem; margin-top:6px; color:#065f46;">
+                            Hồ sơ thiết kế của sinh viên ${escapeHtml(record.student_name)} (${escapeHtml(record.student_id)}) đã được lưu trữ!
+                        </h3>
+                        <p style="font-size:0.84rem; color:var(--text-muted); margin-top:4px;">
+                            Đề thi: <strong>${escapeHtml(record.exam_title)}</strong> • Thời gian nộp: <strong>${new Date(record.submitted_at).toLocaleString('vi-VN')}</strong> • Tổng số file đã tải: <strong>${countFiles} file</strong>.
+                        </p>
+                        <p style="font-size:0.82rem; color:var(--accent-blue); margin-top:4px;">
+                            Bài làm đã được chuyển về hệ thống quản lý của Giảng viên để kiểm tra và chấm điểm theo tiêu chuẩn IPC.
+                        </p>
                     </div>
-                    <div style="flex:1; min-width:250px;">
-                        <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
-                            <span class="badge ${g.isPass ? 'badge-easy' : 'badge-hard'}">${escapeHtml(g.status)} (${g.score_100}/100)</span>
-                            <span class="badge badge-blue">📐 ${escapeHtml(g.ai_mode)}</span>
-                        </div>
-                        <h3 style="font-size:1.05rem; margin-top:6px; color:var(--text-main);">${escapeHtml(g.summary)}</h3>
-                        <div style="font-size:0.8rem; color:var(--text-muted); margin-top:4px;">
-                            <strong>Thông số đo thực tế:</strong>
-                            BoM: ${bom.row_count || 0} dòng •
-                            Kích thước Gerber: ${gerber.board_width_mm ? `${gerber.board_width_mm}×${gerber.board_height_mm} mm` : 'Chưa đo được'} •
-                            Min Trace: ${gerber.min_trace_mm ? `${gerber.min_trace_mm} mm` : 'N/A'} •
-                            Project files: ${(proj.files_found || []).length}
-                        </div>
-                    </div>
+                    ${record.drive_folder_url ? `
+                        <a href="${escapeHtml(record.drive_folder_url)}" target="_blank" class="btn-primary" style="background:#15803d; text-decoration:none;">
+                            📁 Xem Thư Mục Drive Đã Tạo ↗
+                        </a>
+                    ` : ''}
                 </div>
-
-                ${driveBanner}
-
-                <div class="grade-checks-grid">${checksHtml}</div>
-
-                ${(g.improvements || []).length ? `
-                    <div style="margin-top:0.9rem; background:#fffbeb; border:1px solid #fde68a; border-radius:8px; padding:0.75rem 1rem; font-size:0.82rem;">
-                        <strong style="color:#92400e;">💡 Khuyến nghị sửa lỗi / tối ưu theo chuẩn IPC:</strong>
-                        <ul style="margin-top:4px; padding-left:1.25rem; color:#78350f;">
-                            ${g.improvements.map(i => `<li>${escapeHtml(i)}</li>`).join('')}
-                        </ul>
-                    </div>
-                ` : ''}
             </div>
         `;
     }
 
-    async function handleGradeAndSubmit(uploadToDrive) {
+    async function handleStudentSubmit() {
         if (!state.student || !state.student.name || !state.student.id) {
             alert('Vui lòng đăng nhập thông tin sinh viên trước!');
             document.getElementById('loginModal').style.display = 'flex';
@@ -686,28 +646,24 @@ function doPost(e) {
         }
         const totalSelected = Object.values(state.slots).reduce((acc, arr) => acc + arr.length, 0);
         if (totalSelected === 0) {
-            alert('Vui lòng chọn ít nhất 1 file (khuyến nghị đủ 5 ô) trước khi kiểm tra hoặc nộp bài!');
+            alert('Vui lòng chọn file vào các ô trước khi nộp bài!');
             return;
         }
-        if (uploadToDrive) {
-            const missingSlots = ['schematic', 'layout', 'bom', 'gerber', 'project']
-                .filter(k => (state.slots[k] || []).length === 0);
-            if (missingSlots.length > 0) {
-                const okProceed = confirm(`Bạn còn thiếu ${missingSlots.length} ô chưa upload (${missingSlots.join(', ')}). Điểm sẽ bị trừ phần thiếu. Bạn vẫn muốn nộp bài?`);
-                if (!okProceed) return;
-            }
+        const missingSlots = ['schematic', 'layout', 'bom', 'gerber', 'project']
+            .filter(k => (state.slots[k] || []).length === 0);
+        if (missingSlots.length > 0) {
+            const okProceed = confirm(`Bạn còn thiếu ${missingSlots.length} ô chưa upload (${missingSlots.join(', ')}). Bạn vẫn muốn nộp bài?`);
+            if (!okProceed) return;
         }
 
         const exam = getCurrentExam();
         const notes = document.getElementById('inputDesignNotes').value.trim();
         const { gasUrl, geminiKey } = getSysConfig();
-        const btnSubmit = document.getElementById('btnSubmitToDriveAndGrade');
-        const btnDry = document.getElementById('btnDryRunGrade');
+        const btnSubmit = document.getElementById('btnSubmitToDrive');
         btnSubmit.disabled = true;
-        btnDry.disabled = true;
 
         try {
-            setProgress(true, 'Đang phân tích BoM, Gerber, Project & Chấm điểm theo chuẩn IPC...', 20);
+            setProgress(true, 'Đang kiểm tra hồ sơ thiết kế và chuẩn bị tải lên Google Drive...', 15);
             let record;
 
             if (state.hasFlaskBackend) {
@@ -728,7 +684,7 @@ function doPost(e) {
 
                 const resp = await fetch('/api/submit', { method: 'POST', body: fd });
                 const data = await resp.json();
-                if (data.status !== 'ok') throw new Error(data.message || 'Lỗi server khi chấm bài');
+                if (data.status !== 'ok') throw new Error(data.message || 'Lỗi server khi xử lý bài nộp');
                 record = data.record;
             } else {
                 const grade = await ipcGraderEngine.gradeClientSide(
@@ -757,7 +713,7 @@ function doPost(e) {
                 };
             }
 
-            if (uploadToDrive && gasUrl) {
+            if (gasUrl) {
                 try {
                     const driveUrl = await uploadAllToGoogleDrive(gasUrl, record);
                     record.drive_folder_url = driveUrl;
@@ -769,28 +725,25 @@ function doPost(e) {
                         });
                     }
                 } catch (driveErr) {
-                    alert('Đã chấm điểm xong, nhưng lỗi đẩy lên Google Drive: ' + driveErr.message);
+                    alert('Lỗi khi tải file lên Google Drive: ' + driveErr.message);
                 }
-            } else if (uploadToDrive && !gasUrl) {
-                alert('Bài đã được chấm điểm' + (state.hasFlaskBackend ? ' và lưu tại máy chủ cục bộ' : '') + '.\nLưu ý: Giảng viên cần gắn link Google Apps Script (GAS) trong Trang Giảng Viên -> Cài Đặt để tự động tạo folder trên Google Drive.');
             }
 
-            setProgress(true, 'Đang đồng bộ kết quả lên Cloud Realtime...', 96);
+            setProgress(true, 'Đang ghi nhận bài nộp lên hệ thống Giảng viên...', 95);
             state.lastRecord = record;
             state.localSubmissions[record.submission_id] = record;
             localStorage.setItem('pcb_last_record', JSON.stringify(record));
             localStorage.setItem('pcb_local_submissions', JSON.stringify(state.localSubmissions));
 
             await syncSubmissionToFirebase(record);
-            renderGradeResultCard(record);
-            renderExamSidebar();
+            renderStudentReceipt(record);
+            renderAssignedExamSidebar();
             setProgress(false);
         } catch (err) {
             setProgress(false);
             alert('Có lỗi xảy ra: ' + err.message);
         } finally {
             btnSubmit.disabled = false;
-            btnDry.disabled = false;
         }
     }
 
@@ -826,8 +779,62 @@ function doPost(e) {
     }
 
     // ---------------------------------------------------------
-    // 7. TEACHER DASHBOARD, REALTIME SYNC & SYSTEM SETTINGS
+    // 7. TEACHER DASHBOARD, GRADING, TESTER & SYSTEM SETTINGS
     // ---------------------------------------------------------
+    function renderGradeBreakdownHtml(grade) {
+        if (!grade) return '';
+        const gerber = grade.metrics?.gerber || {};
+        const bom = grade.metrics?.bom || {};
+        const proj = grade.metrics?.project || {};
+        const circleBg = grade.score_100 >= 80 ? 'linear-gradient(135deg, #059669, #0d9488)' :
+                         grade.score_100 >= 50 ? 'linear-gradient(135deg, #2563eb, #0284c7)' :
+                         'linear-gradient(135deg, #dc2626, #b91c1c)';
+        const checksHtml = (grade.checks || []).map(c => `
+            <div class="grade-check-item ${c.pass ? 'ok' : 'warn'}">
+                <div style="display:flex; justify-content:space-between; gap:8px; font-weight:700;">
+                    <span>${c.pass ? '✅' : '⚠️'} ${escapeHtml(c.standard)}</span>
+                    <span class="badge ${c.pass ? 'badge-easy' : 'badge-hard'}">${escapeHtml(c.points || '')}</span>
+                </div>
+                <div style="font-weight:600; color:var(--text-main); margin-top:3px;">${escapeHtml(c.name)}</div>
+                <div style="color:var(--text-muted); margin-top:2px;">${escapeHtml(c.msg)}</div>
+            </div>
+        `).join('');
+
+        return `
+            <div class="grade-result-card ${grade.isPass ? 'pass' : 'fail'}" style="margin-top:0.5rem;">
+                <div style="display:flex; gap:1rem; align-items:center; flex-wrap:wrap;">
+                    <div class="grade-score-circle" style="background:${circleBg};">
+                        <span style="font-size:1.55rem; line-height:1;">${grade.score_10}</span>
+                        <span style="font-size:0.7rem; opacity:0.9;">/ 10 điểm</span>
+                    </div>
+                    <div style="flex:1; min-width:240px;">
+                        <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+                            <span class="badge ${grade.isPass ? 'badge-easy' : 'badge-hard'}">${escapeHtml(grade.status)} (${grade.score_100}/100)</span>
+                            <span class="badge badge-blue">📐 ${escapeHtml(grade.ai_mode)}</span>
+                        </div>
+                        <h4 style="font-size:1rem; margin-top:6px; color:var(--text-main);">${escapeHtml(grade.summary)}</h4>
+                        <div style="font-size:0.8rem; color:var(--text-muted); margin-top:4px;">
+                            <strong>Thông số đo thực tế:</strong>
+                            BoM: ${bom.row_count || 0} dòng •
+                            Kích thước Gerber: ${gerber.board_width_mm ? `${gerber.board_width_mm}×${gerber.board_height_mm} mm` : 'N/A'} •
+                            Min Trace: ${gerber.min_trace_mm ? `${gerber.min_trace_mm} mm` : 'N/A'} •
+                            Project files: ${(proj.files_found || []).length}
+                        </div>
+                    </div>
+                </div>
+                <div class="grade-checks-grid">${checksHtml}</div>
+                ${(grade.improvements || []).length ? `
+                    <div style="margin-top:0.85rem; background:#fffbeb; border:1px solid #fde68a; border-radius:8px; padding:0.7rem 0.9rem; font-size:0.82rem;">
+                        <strong style="color:#92400e;">💡 Khuyến nghị sửa lỗi theo chuẩn IPC:</strong>
+                        <ul style="margin-top:4px; padding-left:1.25rem; color:#78350f;">
+                            ${grade.improvements.map(i => `<li>${escapeHtml(i)}</li>`).join('')}
+                        </ul>
+                    </div>
+                ` : ''}
+            </div>
+        `;
+    }
+
     async function loadTeacherSubmissions() {
         const map = { ...state.localSubmissions };
 
@@ -901,7 +908,7 @@ function doPost(e) {
                     <td><a href="${escapeHtml(driveHref)}" target="_blank" style="color:var(--accent-blue); font-weight:600;">📁 Mở Drive ↗</a></td>
                     <td>
                         <button type="button" class="btn-secondary btn-view-detail" data-sub-id="${escapeHtml(s.submission_id)}" style="padding:3px 9px; font-size:0.76rem;">
-                            🔍 Chi tiết
+                            🔍 Xem &amp; Chấm
                         </button>
                     </td>
                 </tr>
@@ -960,21 +967,10 @@ function doPost(e) {
                     </button>
                 ` : ''}
             </div>
-            <p style="font-size:0.85rem; background:#f8fafc; padding:0.7rem; border-radius:8px; border:1px solid var(--border-color);">
-                <strong>Nhận xét (${escapeHtml(g.ai_mode)}):</strong> ${escapeHtml(g.summary)}
-            </p>
             ${imgGallery(schFiles, 'Ảnh Sơ đồ nguyên lý đã nộp')}
             ${imgGallery(layFiles, 'Ảnh PCB Layout đã nộp')}
             ${bomTable}
-            <div class="grade-checks-grid" style="margin-top:12px;">
-                ${(g.checks || []).map(c => `
-                    <div class="grade-check-item ${c.pass ? 'ok' : 'warn'}">
-                        <strong>${c.pass ? '✅' : '⚠️'} ${escapeHtml(c.standard)} (${escapeHtml(c.points)})</strong>
-                        <div>${escapeHtml(c.name)}</div>
-                        <div style="color:var(--text-muted);">${escapeHtml(c.msg)}</div>
-                    </div>
-                `).join('')}
-            </div>
+            ${renderGradeBreakdownHtml(g)}
         `;
 
         document.getElementById('btnRegradeSubmission')?.addEventListener('click', async () => {
@@ -1034,6 +1030,40 @@ function doPost(e) {
         startLoop();
     }
 
+    function initTeacherTesterModal() {
+        const modal = document.getElementById('teacherTesterModal');
+        document.getElementById('btnOpenTeacherTester')?.addEventListener('click', () => {
+            modal.style.display = 'flex';
+        });
+        document.getElementById('btnCloseTeacherTester')?.addEventListener('click', () => {
+            modal.style.display = 'none';
+        });
+        document.getElementById('btnRunTeacherGrade')?.addEventListener('click', async () => {
+            const name = document.getElementById('tTestName').value.trim() || 'Sinh viên kiểm tra';
+            const id = document.getElementById('tTestId').value.trim() || '000001';
+            const examId = Number(document.getElementById('tTestExam').value) || 1;
+            const exam = PCB_EXAMS.find(e => e.id === examId) || PCB_EXAMS[0];
+            const slots = {
+                schematic: Array.from(document.getElementById('tFileSch').files || []),
+                layout: Array.from(document.getElementById('tFileLay').files || []),
+                bom: Array.from(document.getElementById('tFileBom').files || []),
+                gerber: Array.from(document.getElementById('tFileGerber').files || []),
+                project: Array.from(document.getElementById('tFileProj').files || [])
+            };
+            const { geminiKey } = getSysConfig();
+            const btn = document.getElementById('btnRunTeacherGrade');
+            btn.disabled = true;
+            btn.textContent = 'Đang phân tích & chấm...';
+            try {
+                const grade = await ipcGraderEngine.gradeClientSide(exam, name, id, slots, '', geminiKey);
+                document.getElementById('teacherTesterResult').innerHTML = renderGradeBreakdownHtml(grade);
+            } finally {
+                btn.disabled = false;
+                btn.textContent = '📊 Chấm Điểm Theo Chuẩn IPC';
+            }
+        });
+    }
+
     function initTeacherDashboard() {
         document.getElementById('btnCloseDetailModal')?.addEventListener('click', () => {
             document.getElementById('submissionDetailModal').style.display = 'none';
@@ -1044,6 +1074,7 @@ function doPost(e) {
         document.getElementById('cloudStatusBadge')?.addEventListener('click', checkCloudStatusOnStartup);
 
         initAutoRefresh();
+        initTeacherTesterModal();
 
         document.getElementById('btnCopyClassLink')?.addEventListener('click', async () => {
             const { gasUrl, firebaseUrl } = getSysConfig();
@@ -1113,13 +1144,13 @@ function doPost(e) {
         });
         document.getElementById('btnCopyGasCode')?.addEventListener('click', async () => {
             await navigator.clipboard.writeText(GAS_SOURCE_TEMPLATE);
-            alert('Đã copy mã Google Apps Script (Code.gs)! Hãy dán vào script.google.com và Deploy -> Web app.');
+            alert('Đã copy mã Google Apps Script (Code.gs)!');
         });
         document.getElementById('btnTestGasConnection')?.addEventListener('click', async () => {
             const url = document.getElementById('inputGasUrl').value.trim();
             const statusEl = document.getElementById('gasTestStatus');
             if (!url) {
-                statusEl.innerHTML = '<span style="color:#dc2626;">Vui lòng nhập URL Google Apps Script.</span>';
+                statusEl.innerHTML = '<span style="color:#dc2626;">Vui lòng nhập URL Google Apps Script (/exec).</span>';
                 return;
             }
             statusEl.innerHTML = '<span style="color:#2563eb;">Đang kiểm tra kết nối Drive...</span>';
@@ -1132,7 +1163,7 @@ function doPost(e) {
                     statusEl.innerHTML = `<span style="color:#dc2626;">❌ Lỗi: ${escapeHtml(d.message)}</span>`;
                 }
             } catch (err) {
-                statusEl.innerHTML = `<span style="color:#dc2626;">❌ Lỗi kết nối (${escapeHtml(err.message)}): Link GAS đang yêu cầu đăng nhập Google.<br>Hãy kiểm tra lại mục <strong>Who has access (Ai có quyền truy cập)</strong> khi Deploy: phải chọn đúng <strong>Anyone (Bất kỳ ai)</strong> (không phải <em>Only myself</em> hay <em>Anyone with Google account</em>). <a href="${escapeHtml(url)}" target="_blank" style="color:#2563eb; text-decoration:underline;">Mở thử link GAS ↗</a></span>`;
+                statusEl.innerHTML = `<span style="color:#dc2626;">❌ Lỗi kết nối (${escapeHtml(err.message)}). Kiểm tra quyền Anyone khi Deploy.</span>`;
             }
         });
         document.getElementById('btnSaveSystemConfig')?.addEventListener('click', async () => {
@@ -1157,25 +1188,29 @@ function doPost(e) {
     }
 
     // ---------------------------------------------------------
-    // 8. PRINTABLE PDF REPORT EXPORT
+    // 8. PRINTABLE STUDENT RECEIPT PDF (NO SCORES)
     // ---------------------------------------------------------
     function initPdfExport() {
         document.getElementById('btnPrintPdfReport')?.addEventListener('click', () => {
             if (!state.student || !state.student.name) {
-                alert('Vui lòng đăng nhập sinh viên trước khi xuất báo cáo!');
+                alert('Vui lòng đăng nhập sinh viên trước khi in phiếu xác nhận!');
                 return;
             }
             const exam = getCurrentExam();
             const rec = state.lastRecord || {};
-            const g = rec.grade || {};
+            const f = rec.files || {};
             const reportContainer = document.getElementById('pdfReportContainer');
-
-            const checksRows = (g.checks || []).map((c, idx) => `
+            const rows = [
+                ['1', 'Ảnh chụp màn hình Sơ đồ nguyên lý', (f.schematic || []).map(x => x.orig_name).join(', ') || 'Chưa nộp'],
+                ['2', 'Ảnh chụp màn hình PCB Layout', (f.layout || []).map(x => x.orig_name).join(', ') || 'Chưa nộp'],
+                ['3', 'File Excel BoM', (f.bom || []).map(x => x.orig_name).join(', ') || 'Chưa nộp'],
+                ['4', 'File Gerber & NC Drill', (f.gerber || []).map(x => x.orig_name).join(', ') || 'Chưa nộp'],
+                ['5', 'File Project Altium gốc', (f.project || []).map(x => x.orig_name).join(', ') || 'Chưa nộp']
+            ].map(r => `
                 <tr>
-                    <td style="border:1px solid #cbd5e1; padding:5px;">${idx + 1}</td>
-                    <td style="border:1px solid #cbd5e1; padding:5px;">${escapeHtml(c.standard)} - ${escapeHtml(c.name)}</td>
-                    <td style="border:1px solid #cbd5e1; padding:5px; text-align:center;">${escapeHtml(c.points)}</td>
-                    <td style="border:1px solid #cbd5e1; padding:5px;">${c.pass ? 'ĐẠT' : 'LƯU Ý'}: ${escapeHtml(c.msg)}</td>
+                    <td style="border:1px solid #cbd5e1; padding:6px; text-align:center;">${r[0]}</td>
+                    <td style="border:1px solid #cbd5e1; padding:6px;">${r[1]}</td>
+                    <td style="border:1px solid #cbd5e1; padding:6px;">${escapeHtml(r[2])}</td>
                 </tr>
             `).join('');
 
@@ -1184,7 +1219,7 @@ function doPost(e) {
                     <div class="report-header">
                         <div style="font-size:11pt; font-weight:bold;">TRƯỜNG ĐẠI HỌC MỎ - ĐỊA CHẤT</div>
                         <div style="font-size:10pt;">KHOA CƠ - ĐIỆN | BỘ MÔN KỸ THUẬT ĐIỆN - ĐIỆN TỬ</div>
-                        <h1 style="font-size:14pt; color:#1e3a8a; margin-top:8px;">BÁO CÁO KIỂM TRA THỰC HÀNH THIẾT KẾ MẠCH IN</h1>
+                        <h1 style="font-size:14pt; color:#1e3a8a; margin-top:8px;">PHIẾU XÁC NHẬN NỘP BÀI KIỂM TRA THỰC HÀNH THIẾT KẾ MẠCH IN</h1>
                         <div style="font-size:11pt;">Học phần: <strong>7090324 - Thiết kế mạch in</strong></div>
                     </div>
 
@@ -1192,38 +1227,31 @@ function doPost(e) {
                         <div><strong>Họ và tên sinh viên:</strong> ${escapeHtml(state.student.name)}</div>
                         <div><strong>Mã sinh viên:</strong> ${escapeHtml(state.student.id)}</div>
                         <div><strong>Học phần:</strong> 7090324 - Thiết kế mạch in</div>
-                        <div><strong>Đề thi:</strong> ${escapeHtml(exam.title)} (Mã đề ${exam.code})</div>
-                        <div><strong>Điểm thực hành (Chuẩn IPC):</strong> ${g.score_10 !== undefined ? `${g.score_10}/10 (${g.score_100}/100)` : 'Chưa chấm'}</div>
-                        <div><strong>Ngày xuất báo cáo:</strong> ${new Date().toLocaleDateString('vi-VN')}</div>
+                        <div><strong>Đề thi được giao:</strong> ${escapeHtml(exam.title)} (Mã đề ${exam.code})</div>
+                        <div><strong>Thư mục lưu Drive:</strong> ${escapeHtml(state.student.name)}_${escapeHtml(state.student.id)}</div>
+                        <div><strong>Ngày in phiếu:</strong> ${new Date().toLocaleDateString('vi-VN')}</div>
                     </div>
 
-                    <div style="font-size:10pt; margin-bottom:10px;">
-                        <strong>Thư mục lưu trữ Google Drive:</strong> ${escapeHtml(rec.drive_folder_url || COURSE_INFO.driveFolderUrl)}
-                    </div>
-
-                    <h3 style="font-size:11pt; color:#1e3a8a; margin:10px 0 6px;">Kết quả đánh giá tự động theo tiêu chuẩn IPC &amp; DFM</h3>
+                    <h3 style="font-size:11pt; color:#1e3a8a; margin:10px 0 6px;">Danh sách hồ sơ thiết kế đã nộp</h3>
                     <table style="width:100%; border-collapse:collapse; font-size:9.5pt;">
                         <thead>
                             <tr style="background:#f1f5f9;">
-                                <th style="border:1px solid #cbd5e1; padding:5px;">STT</th>
-                                <th style="border:1px solid #cbd5e1; padding:5px;">Tiêu chuẩn &amp; Hạng mục</th>
-                                <th style="border:1px solid #cbd5e1; padding:5px;">Điểm</th>
-                                <th style="border:1px solid #cbd5e1; padding:5px;">Kết quả đánh giá</th>
+                                <th style="border:1px solid #cbd5e1; padding:6px;">STT</th>
+                                <th style="border:1px solid #cbd5e1; padding:6px;">Hạng mục</th>
+                                <th style="border:1px solid #cbd5e1; padding:6px;">Tên file đã nộp</th>
                             </tr>
                         </thead>
-                        <tbody>
-                            ${checksRows || '<tr><td colspan="4" style="border:1px solid #cbd5e1; padding:6px;">Chưa thực hiện đánh giá.</td></tr>'}
-                        </tbody>
+                        <tbody>${rows}</tbody>
                     </table>
 
-                    <div style="margin-top:40px; display:flex; justify-content:space-between; page-break-inside:avoid;">
+                    <div style="margin-top:45px; display:flex; justify-content:space-between; page-break-inside:avoid;">
                         <div style="text-align:center; width:240px;">
-                            <strong>Sinh viên thực hiện</strong><br>
+                            <strong>Sinh viên xác nhận</strong><br>
                             <span style="font-size:8.5pt;">(Ký và ghi rõ họ tên)</span><br><br><br><br>
                             <strong>${escapeHtml(state.student.name)}</strong>
                         </div>
                         <div style="text-align:center; width:240px;">
-                            <strong>Giảng viên chấm bài</strong><br>
+                            <strong>Giảng viên coi thi / chấm bài</strong><br>
                             <span style="font-size:8.5pt;">(Ký và ghi điểm)</span><br><br><br><br>
                             <strong>ThS. Nguyễn Tiến Sỹ</strong>
                         </div>
@@ -1240,19 +1268,19 @@ function doPost(e) {
     applyQueryParams();
     initLogin();
     initNavigation();
-    renderExamSidebar();
+    renderAssignedExamSidebar();
     renderExamDetail();
     initUploadSlots();
     initIpcTab();
     initTeacherDashboard();
     initPdfExport();
+    updateGasIndicator();
     checkCloudStatusOnStartup();
 
-    document.getElementById('btnDryRunGrade')?.addEventListener('click', () => handleGradeAndSubmit(false));
-    document.getElementById('btnSubmitToDriveAndGrade')?.addEventListener('click', () => handleGradeAndSubmit(true));
+    document.getElementById('btnSubmitToDrive')?.addEventListener('click', handleStudentSubmit);
 
-    if (state.lastRecord) {
-        renderGradeResultCard(state.lastRecord);
+    if (state.lastRecord && state.student && state.lastRecord.student_id === state.student.id) {
+        renderStudentReceipt(state.lastRecord);
     }
 
     detectBackend();
