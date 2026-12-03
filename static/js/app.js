@@ -25,10 +25,26 @@ function upsertFile(folder, fileName, blob) {
   while (existing.hasNext()) existing.next().setTrashed(true);
   return folder.createFile(blob).setName(fileName);
 }
-function doGet() {
+function doGet(e) {
   try {
+    const params = (e && e.parameter) || {};
+    const action = params.action || 'ping';
+    if (action === 'getFile') {
+      const file = DriveApp.getFileById(params.fileId);
+      const blob = file.getBlob();
+      const bytes = blob.getBytes();
+      if (bytes.length > 22 * 1024 * 1024) return jsonResponse({ status: 'error', message: 'File quá lớn (>22MB)', fileUrl: file.getUrl() });
+      return jsonResponse({ status: 'ok', fileId: file.getId(), fileName: file.getName(), mimeType: blob.getContentType() || 'application/octet-stream', sizeBytes: bytes.length, fileUrl: file.getUrl(), base64Data: Utilities.base64Encode(bytes) });
+    }
+    if (action === 'listFiles') {
+      const folder = DriveApp.getFolderById(params.folderId || ROOT_FOLDER_ID);
+      const files = [];
+      const it = folder.getFiles();
+      while (it.hasNext()) { const f = it.next(); files.push({ fileId: f.getId(), fileName: f.getName(), mimeType: f.getMimeType(), sizeBytes: f.getSize(), fileUrl: f.getUrl() }); }
+      return jsonResponse({ status: 'ok', folderId: folder.getId(), folderName: folder.getName(), folderUrl: folder.getUrl(), files: files });
+    }
     const root = DriveApp.getFolderById(ROOT_FOLDER_ID);
-    return jsonResponse({ status: 'ok', folderId: ROOT_FOLDER_ID, folderName: root.getName(), folderUrl: root.getUrl() });
+    return jsonResponse({ status: 'ok', message: 'Kết nối Google Drive thành công!', folderId: ROOT_FOLDER_ID, folderName: root.getName(), folderUrl: root.getUrl() });
   } catch (err) {
     return jsonResponse({ status: 'error', message: err.toString() });
   }
@@ -78,6 +94,7 @@ function doPost(e) {
         teacherUnlocked: false,
         hasFlaskBackend: false,
         cachedSubmissions: [],
+        fileBytesCache: {},
         autoRefreshTimer: null,
         autoRefreshCountdownSec: 10
     };
@@ -533,6 +550,7 @@ function doPost(e) {
         }
 
         const folderId = initData.examFolderId || initData.studentFolderId;
+        record.exam_folder_id = folderId;
         const allUploads = [];
         const prefixMap = {
             schematic: '01_Schematic',
@@ -542,13 +560,13 @@ function doPost(e) {
             project: '05_Project'
         };
         Object.keys(prefixMap).forEach(slotKey => {
-            (state.slots[slotKey] || []).forEach(file => {
-                allUploads.push({ file, prefix: prefixMap[slotKey] });
+            (state.slots[slotKey] || []).forEach((file, idx) => {
+                allUploads.push({ file, slotKey, idx, prefix: prefixMap[slotKey] });
             });
         });
 
         for (let i = 0; i < allUploads.length; i++) {
-            const { file, prefix } = allUploads[i];
+            const { file, slotKey, idx, prefix } = allUploads[i];
             const pct = 30 + ((i + 1) / Math.max(1, allUploads.length)) * 60;
             setProgress(true, `Đang tải lên Google Drive (${i + 1}/${allUploads.length}): ${file.name}`, pct);
             const b64 = await ipcGraderEngine.fileToBase64(file);
@@ -567,6 +585,11 @@ function doPost(e) {
             const upData = await upResp.json();
             if (upData.status !== 'ok') {
                 throw new Error(`Lỗi upload ${file.name}: ${upData.message}`);
+            }
+            if (record.files && record.files[slotKey] && record.files[slotKey][idx]) {
+                record.files[slotKey][idx].fileId = upData.fileId;
+                record.files[slotKey][idx].fileUrl = upData.fileUrl;
+                record.files[slotKey][idx].saved_name = upData.fileName;
             }
         }
 
@@ -587,8 +610,10 @@ function doPost(e) {
             notes: record.notes,
             submitted_at: record.submitted_at,
             drive_folder_url: record.drive_folder_url,
+            exam_folder_id: record.exam_folder_id || '',
             files: record.files,
-            grade: record.grade
+            grade: record.grade,
+            teacher_eval: record.teacher_eval || null
         };
         try {
             await fetch(`${firebaseUrl}/${FIREBASE_PCB_NODE}/${encodeURIComponent(record.submission_id)}.json`, {
@@ -884,15 +909,21 @@ function doPost(e) {
         });
 
         if (!filtered.length) {
-            tbody.innerHTML = '<tr><td colspan="9" style="text-align:center; color:var(--text-subtle);">Chưa có bài nộp nào phù hợp bộ lọc.</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="10" style="text-align:center; color:var(--text-subtle);">Chưa có bài nộp nào phù hợp bộ lọc.</td></tr>';
             return;
         }
 
         tbody.innerHTML = filtered.map((s, idx) => {
             const g = s.grade || {};
+            const te = s.teacher_eval || null;
             const gb = g.metrics?.gerber || {};
             const dimStr = gb.board_width_mm ? `${gb.board_width_mm}×${gb.board_height_mm} mm` : 'N/A';
             const driveHref = s.drive_folder_url || COURSE_INFO.driveFolderUrl;
+            const teacherScoreHtml = te && te.total_score !== undefined
+                ? `<strong style="color:#059669; font-size:0.95rem;">${Number(te.total_score).toFixed(2)}/10</strong>`
+                : '<span style="color:var(--text-subtle); font-size:0.78rem;">Chờ chấm</span>';
+            const statusText = te?.status || 'Chờ GV chấm';
+            const statusCls = statusText === 'Đã chấm' ? 'badge-easy' : (statusText === 'Cần sửa' ? 'badge-hard' : 'badge-medium');
             return `
                 <tr>
                     <td>${idx + 1}</td>
@@ -900,11 +931,12 @@ function doPost(e) {
                     <td>${escapeHtml(s.student_name)}</td>
                     <td>Đề 0${s.exam_id} (Mã ${escapeHtml(s.exam_code || '')})</td>
                     <td>${escapeHtml(dimStr)}</td>
-                    <td><strong style="color:${g.isPass ? 'var(--accent-green)' : 'var(--accent-red)'};">${g.score_10 ?? 0}/10</strong> <small>(${g.score_100 ?? 0}%)</small></td>
-                    <td><span class="badge ${g.isPass ? 'badge-easy' : 'badge-hard'}">${escapeHtml(g.status || 'N/A')}</span></td>
+                    <td><span class="badge badge-blue">${g.score_10 ?? 0}/10</span></td>
+                    <td>${teacherScoreHtml}</td>
+                    <td><span class="badge ${statusCls}">${escapeHtml(statusText)}</span></td>
                     <td><a href="${escapeHtml(driveHref)}" target="_blank" style="color:var(--accent-blue); font-weight:600;">📁 Mở Drive ↗</a></td>
                     <td>
-                        <button type="button" class="btn-secondary btn-view-detail" data-sub-id="${escapeHtml(s.submission_id)}" style="padding:3px 9px; font-size:0.76rem;">
+                        <button type="button" class="btn-primary btn-view-detail" data-sub-id="${escapeHtml(s.submission_id)}" style="padding:4px 10px; font-size:0.76rem;">
                             🔍 Xem &amp; Chấm
                         </button>
                     </td>
@@ -920,61 +952,294 @@ function doPost(e) {
         });
     }
 
+    function base64ToArrayBuffer(b64) {
+        const bin = atob(b64);
+        const len = bin.length;
+        const bytes = new Uint8Array(len);
+        for (let i = 0; i < len; i++) bytes[i] = bin.charCodeAt(i);
+        return bytes.buffer;
+    }
+
+    async function fetchSubmissionFileBytes(fileItem) {
+        if (!fileItem) return null;
+        const cacheKey = fileItem.rel_path || fileItem.fileId || fileItem.orig_name;
+        if (state.fileBytesCache[cacheKey]) return state.fileBytesCache[cacheKey];
+
+        if (fileItem.rel_path && state.hasFlaskBackend) {
+            try {
+                const resp = await fetch(`/api/submissions/file/${encodeURI(fileItem.rel_path)}`);
+                if (resp.ok) {
+                    const buf = await resp.arrayBuffer();
+                    const result = {
+                        buffer: buf,
+                        mimeType: resp.headers.get('Content-Type') || 'application/octet-stream',
+                        fileName: fileItem.orig_name || fileItem.saved_name || 'file'
+                    };
+                    state.fileBytesCache[cacheKey] = result;
+                    return result;
+                }
+            } catch (_) {}
+        }
+
+        const { gasUrl } = getSysConfig();
+        if (fileItem.fileId && gasUrl) {
+            try {
+                const resp = await fetch(`${gasUrl}?action=getFile&fileId=${encodeURIComponent(fileItem.fileId)}`);
+                const d = await resp.json();
+                if (d.status === 'ok' && d.base64Data) {
+                    const result = {
+                        buffer: base64ToArrayBuffer(d.base64Data),
+                        mimeType: d.mimeType || 'application/octet-stream',
+                        fileName: d.fileName || fileItem.orig_name || 'file'
+                    };
+                    state.fileBytesCache[cacheKey] = result;
+                    return result;
+                }
+            } catch (_) {}
+        }
+        return null;
+    }
+
     function openDetailModal(sub) {
         const modal = document.getElementById('submissionDetailModal');
         const g = sub.grade || {};
-        document.getElementById('detailModalTitle').textContent = `${sub.student_name} (${sub.student_id}) — ${sub.exam_title}`;
-        document.getElementById('detailModalSubtitle').textContent = `Học phần: 7090324 - Thiết kế mạch in | Nộp lúc: ${new Date(sub.submitted_at).toLocaleString('vi-VN')} | Điểm: ${g.score_10}/10`;
+        const examMeta = PCB_EXAMS.find(e => e.id === Number(sub.exam_id)) || PCB_EXAMS[0];
+        const curIdx = state.cachedSubmissions.findIndex(x => x.submission_id === sub.submission_id);
 
-        const schFiles = sub.files?.schematic || [];
-        const layFiles = sub.files?.layout || [];
-        const imgGallery = (arr, title) => {
-            const imgs = arr.filter(f => f.rel_path);
-            if (!imgs.length) return '';
-            return `
-                <div style="margin-top:8px;">
-                    <strong style="font-size:0.82rem;">${title}:</strong>
-                    <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:4px;">
-                        ${imgs.map(f => `<img src="/api/submissions/file/${encodeURI(f.rel_path)}" style="max-height:150px; border:1px solid #cbd5e1; border-radius:6px; cursor:zoom-in;" onclick="document.getElementById('zoomedImgTag').src=this.src; document.getElementById('imageZoomModal').style.display='flex';">`).join('')}
-                    </div>
-                </div>
-            `;
+        document.getElementById('detailModalTitle').textContent = `${sub.student_name} (${sub.student_id}) — ${sub.exam_title}`;
+        document.getElementById('detailModalSubtitle').textContent =
+            `Học phần: 7090324 - Thiết kế mạch in | Nộp lúc: ${new Date(sub.submitted_at).toLocaleString('vi-VN')} | Đề xuất tự động: ${g.score_10 ?? 0}/10`;
+        const driveBtn = document.getElementById('studioDriveFolderBtn');
+        if (driveBtn) driveBtn.href = sub.drive_folder_url || COURSE_INFO.driveFolderUrl;
+
+        const prevBtn = document.getElementById('btnPrevStudentStudio');
+        const nextBtn = document.getElementById('btnNextStudentStudio');
+        if (prevBtn) {
+            prevBtn.disabled = curIdx <= 0;
+            prevBtn.onclick = () => { if (curIdx > 0) openDetailModal(state.cachedSubmissions[curIdx - 1]); };
+        }
+        if (nextBtn) {
+            nextBtn.disabled = curIdx < 0 || curIdx >= state.cachedSubmissions.length - 1;
+            nextBtn.onclick = () => { if (curIdx < state.cachedSubmissions.length - 1) openDetailModal(state.cachedSubmissions[curIdx + 1]); };
+        }
+
+        // Seed teacher rubric scores from saved teacher_eval or auto checks
+        const checks = g.checks || [];
+        const pickPts = (kw, fallback) => {
+            const c = checks.find(x => (x.standard || '').toLowerCase().includes(kw) || (x.name || '').toLowerCase().includes(kw));
+            if (!c || !c.points || !String(c.points).includes('/')) return fallback;
+            const [num, den] = String(c.points).split('/').map(Number);
+            return (den > 0) ? (num / den) : fallback;
+        };
+        const savedEval = sub.teacher_eval || {};
+        const defScores = savedEval.rubric || {
+            sch: Math.round(pickPts('schematic', 0.8) * 2.0 * 10) / 10,
+            fp: Math.round(pickPts('bom', 0.8) * 2.5 * 10) / 10,
+            route: Math.round(pickPts('2152', 0.8) * 2.5 * 10) / 10,
+            clear: Math.round(pickPts('kích thước', 0.8) * 1.5 * 10) / 10,
+            docs: Math.round(pickPts('project', 0.8) * 1.5 * 10) / 10
         };
 
-        const bomRows = g.metrics?.bom?.preview_rows || [];
-        const bomTable = bomRows.length ? `
-            <div style="margin-top:10px;">
-                <strong style="font-size:0.82rem;">Xem trước bảng BoM Excel (${g.metrics.bom.row_count} dòng):</strong>
-                <div style="max-height:180px; overflow:auto; border:1px solid var(--border-color); border-radius:6px; margin-top:4px;">
-                    <table class="data-table" style="font-size:0.75rem;">
-                        ${bomRows.map((r, i) => `<tr>${r.map(c => i === 0 ? `<th>${escapeHtml(c)}</th>` : `<td>${escapeHtml(c)}</td>`).join('')}</tr>`).join('')}
-                    </table>
+        document.getElementById('detailModalBody').innerHTML = `
+            <div class="studio-body-grid">
+                <!-- LEFT: ONLINE FILE VIEWER -->
+                <div class="studio-viewer-pane">
+                    <div class="studio-subtabs">
+                        <button type="button" class="studio-subtab active" data-st="images">🖼️ Ảnh Schematic &amp; Layout</button>
+                        <button type="button" class="studio-subtab" data-st="gerber">⚙️ Gerber Viewer Online</button>
+                        <button type="button" class="studio-subtab" data-st="bom">📊 Excel BoM Viewer</button>
+                        <button type="button" class="studio-subtab" data-st="project">📦 Project &amp; File Gốc</button>
+                    </div>
+
+                    <div class="studio-viewer-content">
+                        <!-- TAB 1: IMAGES -->
+                        <div id="st-pane-images" class="st-pane">
+                            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:0.65rem;">
+                                <strong style="font-size:0.86rem; color:var(--text-main);">Ảnh thiết kế sinh viên nộp &amp; So sánh đề thi</strong>
+                                <label style="font-size:0.8rem; cursor:pointer; display:flex; align-items:center; gap:5px; font-weight:600; color:var(--accent-blue);">
+                                    <input type="checkbox" id="chkCompareWithExam" checked> Hiện đề gốc &amp; mẫu thực tế để đối chiếu
+                                </label>
+                            </div>
+                            <div id="studioImagesContainer" class="img-compare-grid">
+                                <div style="color:var(--text-subtle); font-size:0.84rem;">⏳ Đang tải ảnh...</div>
+                            </div>
+                            <div id="studioRefCompareBox" class="img-compare-grid" style="margin-top:0.75rem;">
+                                <div class="viewer-img-card">
+                                    <div style="font-size:0.78rem; font-weight:700; color:var(--accent-blue); margin-bottom:4px;">📐 Đề gốc: Sơ đồ nguyên lý (${escapeHtml(examMeta.title)})</div>
+                                    <img src="${escapeHtml(examMeta.schematicImg)}" style="background:#fff;" onclick="document.getElementById('zoomedImgTag').src=this.src; document.getElementById('imageZoomModal').style.display='flex';">
+                                </div>
+                                ${examMeta.refImg ? `
+                                <div class="viewer-img-card">
+                                    <div style="font-size:0.78rem; font-weight:700; color:var(--accent-cyan); margin-bottom:4px;">🧩 Mẫu mạch thực tế tham khảo</div>
+                                    <img src="${escapeHtml(examMeta.refImg)}" style="background:#fff;" onclick="document.getElementById('zoomedImgTag').src=this.src; document.getElementById('imageZoomModal').style.display='flex';">
+                                </div>` : ''}
+                            </div>
+                        </div>
+
+                        <!-- TAB 2: GERBER VIEWER -->
+                        <div id="st-pane-gerber" class="st-pane" style="display:none;">
+                            <div class="gerber-toolbar">
+                                <button type="button" id="gbBtnFit">⛶ Fit Bo</button>
+                                <button type="button" id="gbBtnZoomIn">🔍+</button>
+                                <button type="button" id="gbBtnZoomOut">🔍-</button>
+                                <button type="button" id="gbBtnFlip">🔄 Lật Bottom</button>
+                                <button type="button" id="gbBtnMeasure">📏 Đo khoảng cách</button>
+                                <span style="margin-left:auto; font-family:'Fira Code', monospace; font-size:0.74rem;" id="gbCoordReadout">X: 0.00 mm, Y: 0.00 mm</span>
+                            </div>
+                            <div id="gbMeasureBanner" style="display:none; background:#eff6ff; border:1px solid #93c5fd; color:#1e3a8a; border-radius:6px; padding:5px 10px; font-size:0.78rem; margin-bottom:6px; font-weight:700;"></div>
+                            <div id="gbStatusBanner" style="font-size:0.82rem; color:var(--text-muted); margin-bottom:6px;">Nhấn để nạp file Gerber...</div>
+                            <div class="gerber-workspace-split">
+                                <canvas id="studioGerberCanvas" width="840" height="470" style="width:100%; height:auto; border-radius:8px; border:1px solid #334155; cursor:grab;"></canvas>
+                                <div class="gerber-layer-panel">
+                                    <div style="font-weight:700; color:#38bdf8; margin-bottom:6px;">Lớp Gerber &amp; Khoan</div>
+                                    <div style="display:flex; flex-wrap:wrap; gap:4px; margin-bottom:8px;">
+                                        <button type="button" id="gbPresetAll" style="font-size:0.7rem; padding:2px 6px; border-radius:4px; border:1px solid #475569; background:#1e293b; color:#fff; cursor:pointer;">Tất cả</button>
+                                        <button type="button" id="gbPresetTop" style="font-size:0.7rem; padding:2px 6px; border-radius:4px; border:1px solid #475569; background:#1e293b; color:#fff; cursor:pointer;">Mặt Top</button>
+                                        <button type="button" id="gbPresetBot" style="font-size:0.7rem; padding:2px 6px; border-radius:4px; border:1px solid #475569; background:#1e293b; color:#fff; cursor:pointer;">Mặt Bottom</button>
+                                    </div>
+                                    <div id="gbLayerCheckboxes"></div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- TAB 3: EXCEL BOM VIEWER -->
+                        <div id="st-pane-bom" class="st-pane" style="display:none;">
+                            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:0.6rem;">
+                                <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;" id="bomSheetTabs"></div>
+                                <div style="display:flex; gap:6px; align-items:center;">
+                                    <input type="text" id="bomSearchFilter" class="form-control" style="padding:4px 8px; font-size:0.8rem; width:190px;" placeholder="🔍 Lọc linh kiện / footprint...">
+                                    <button type="button" id="btnDownloadBomFile" class="btn-secondary" style="padding:4px 10px; font-size:0.78rem;">📥 Tải BoM</button>
+                                </div>
+                            </div>
+                            <div id="bomFootprintMatchBar" style="margin-bottom:0.6rem; font-size:0.78rem;"></div>
+                            <div id="bomTableContainer" style="max-height:420px; overflow:auto; border:1px solid var(--border-color); border-radius:8px; background:#fff;">
+                                <div style="padding:1rem; color:var(--text-subtle); font-size:0.84rem;">⏳ Đang đọc bảng Excel BoM...</div>
+                            </div>
+                        </div>
+
+                        <!-- TAB 4: PROJECT & DOWNLOADS -->
+                        <div id="st-pane-project" class="st-pane" style="display:none;">
+                            <div id="studioProjectFilesContainer" style="font-size:0.84rem;"></div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- RIGHT: TEACHER GRADING RUBRIC PANEL -->
+                <div class="studio-grading-pane">
+                    <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid var(--border-color); padding-bottom:0.5rem;">
+                        <div>
+                            <div style="font-size:0.74rem; font-weight:700; color:var(--text-subtle); text-transform:uppercase;">Bảng Chấm Điểm Giảng Viên</div>
+                            <div style="font-size:1.55rem; font-weight:800; color:var(--accent-blue);" id="rubricTotalDisplay">0.00 / 10</div>
+                        </div>
+                        <select id="rubricStatusSelect" class="form-control" style="width:130px; padding:5px 8px; font-size:0.82rem; font-weight:700;">
+                            <option value="Đã chấm" ${(savedEval.status || '') === 'Đã chấm' ? 'selected' : ''}>✅ Đã chấm</option>
+                            <option value="Cần sửa" ${(savedEval.status || '') === 'Cần sửa' ? 'selected' : ''}>⚠️ Cần sửa</option>
+                            <option value="Chờ chấm" ${!savedEval.status ? 'selected' : ''}>⏳ Chờ chấm</option>
+                        </select>
+                    </div>
+
+                    <div class="rubric-item-row">
+                        <label><span>1. Sơ đồ nguyên lý (Schematic) <small style="color:var(--text-subtle);">/2.0</small></span>
+                        <input type="number" class="rubric-score-input" id="rScoreSch" min="0" max="2" step="0.25" value="${defScores.sch}"></label>
+                    </div>
+                    <div class="rubric-item-row">
+                        <label><span>2. Bố trí &amp; Đúng Footprint (IPC-7351) <small style="color:var(--text-subtle);">/2.5</small></span>
+                        <input type="number" class="rubric-score-input" id="rScoreFp" min="0" max="2.5" step="0.25" value="${defScores.fp}"></label>
+                    </div>
+                    <div class="rubric-item-row">
+                        <label><span>3. Đi dây, Độ rộng &amp; Phủ đồng (IPC-2152) <small style="color:var(--text-subtle);">/2.5</small></span>
+                        <input type="number" class="rubric-score-input" id="rScoreRoute" min="0" max="2.5" step="0.25" value="${defScores.route}"></label>
+                    </div>
+                    <div class="rubric-item-row">
+                        <label><span>4. Clearance, Silkscreen &amp; Size (IPC-2221) <small style="color:var(--text-subtle);">/1.5</small></span>
+                        <input type="number" class="rubric-score-input" id="rScoreClear" min="0" max="1.5" step="0.25" value="${defScores.clear}"></label>
+                    </div>
+                    <div class="rubric-item-row">
+                        <label><span>5. Hồ sơ BoM, Gerber &amp; Project <small style="color:var(--text-subtle);">/1.5</small></span>
+                        <input type="number" class="rubric-score-input" id="rScoreDocs" min="0" max="1.5" step="0.25" value="${defScores.docs}"></label>
+                    </div>
+
+                    <div>
+                        <label for="teacherRemarkInput" style="font-size:0.8rem; font-weight:700; color:var(--text-muted); display:block; margin-bottom:4px;">Nhận xét của Giảng viên:</label>
+                        <textarea id="teacherRemarkInput" class="form-control" rows="2" style="font-size:0.82rem;" placeholder="Nhập nhận xét chi tiết cho sinh viên...">${escapeHtml(savedEval.remark || '')}</textarea>
+                    </div>
+
+                    <div style="display:flex; gap:6px;">
+                        <button type="button" id="btnSaveTeacherGrade" class="btn-primary" style="flex:1; background:#059669;">💾 Lưu Điểm Chính Thức</button>
+                        ${state.hasFlaskBackend ? `<button type="button" id="btnRegradeSubmission" class="btn-secondary" title="Phân tích lại tự động">🔄</button>` : ''}
+                    </div>
+
+                    ${sub.notes ? `<div style="font-size:0.78rem; background:#f8fafc; padding:6px 8px; border-radius:6px; border:1px solid var(--border-color);"><strong>Ghi chú SV:</strong> ${escapeHtml(sub.notes)}</div>` : ''}
+
+                    <details open style="font-size:0.78rem; border-top:1px solid var(--border-color); padding-top:0.5rem;">
+                        <summary style="cursor:pointer; font-weight:700; color:var(--accent-blue);">📋 Kết quả phân tích kỹ thuật tự động (${g.score_10 ?? 0}/10)</summary>
+                        <div style="display:flex; flex-direction:column; gap:5px; margin-top:6px;">
+                            ${checks.map(c => `
+                                <div class="grade-check-item ${c.pass ? 'ok' : 'warn'}" style="padding:5px 8px; font-size:0.75rem;">
+                                    <strong>${c.pass ? '✅' : '⚠️'} ${escapeHtml(c.standard)} (${escapeHtml(c.points)})</strong>: ${escapeHtml(c.msg)}
+                                </div>
+                            `).join('')}
+                        </div>
+                    </details>
                 </div>
             </div>
-        ` : '';
-
-        document.getElementById('detailModalBody').innerHTML = `
-            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
-                <a href="${escapeHtml(sub.drive_folder_url || COURSE_INFO.driveFolderUrl)}" target="_blank" class="btn-primary" style="text-decoration:none; background:#059669; font-size:0.8rem;">
-                    📁 Mở Thư Mục Google Drive Của Sinh Viên ↗
-                </a>
-                ${state.hasFlaskBackend ? `
-                    <button type="button" id="btnRegradeSubmission" class="btn-primary" style="font-size:0.8rem;">
-                        🔄 Chấm Lại Theo Chuẩn IPC
-                    </button>
-                ` : ''}
-            </div>
-            ${imgGallery(schFiles, 'Ảnh Sơ đồ nguyên lý đã nộp')}
-            ${imgGallery(layFiles, 'Ảnh PCB Layout đã nộp')}
-            ${bomTable}
-            ${renderGradeBreakdownHtml(g)}
         `;
+
+        // --- Bind Rubric Live Sum & Save ---
+        const rubricInputs = ['rScoreSch', 'rScoreFp', 'rScoreRoute', 'rScoreClear', 'rScoreDocs'].map(id => document.getElementById(id));
+        const updateRubricTotal = () => {
+            const total = rubricInputs.reduce((acc, el) => acc + (parseFloat(el.value) || 0), 0);
+            document.getElementById('rubricTotalDisplay').textContent = `${Math.min(10, Math.max(0, total)).toFixed(2)} / 10`;
+            return Math.round(Math.min(10, Math.max(0, total)) * 100) / 100;
+        };
+        rubricInputs.forEach(el => el?.addEventListener('input', updateRubricTotal));
+        updateRubricTotal();
+
+        document.getElementById('btnSaveTeacherGrade')?.addEventListener('click', async () => {
+            const total = updateRubricTotal();
+            const statusSelect = document.getElementById('rubricStatusSelect');
+            if (statusSelect.value === 'Chờ chấm') statusSelect.value = 'Đã chấm';
+            const teacherEval = {
+                rubric: {
+                    sch: parseFloat(document.getElementById('rScoreSch').value) || 0,
+                    fp: parseFloat(document.getElementById('rScoreFp').value) || 0,
+                    route: parseFloat(document.getElementById('rScoreRoute').value) || 0,
+                    clear: parseFloat(document.getElementById('rScoreClear').value) || 0,
+                    docs: parseFloat(document.getElementById('rScoreDocs').value) || 0
+                },
+                total_score: total,
+                status: statusSelect.value,
+                remark: document.getElementById('teacherRemarkInput').value.trim(),
+                graded_at: new Date().toISOString()
+            };
+            sub.teacher_eval = teacherEval;
+            state.localSubmissions[sub.submission_id] = sub;
+            localStorage.setItem('pcb_local_submissions', JSON.stringify(state.localSubmissions));
+
+            const btn = document.getElementById('btnSaveTeacherGrade');
+            btn.disabled = true;
+            btn.textContent = 'Đang lưu...';
+            try {
+                if (state.hasFlaskBackend) {
+                    await fetch(`/api/teacher/save-grade/${encodeURIComponent(sub.submission_id)}`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ teacher_eval: teacherEval })
+                    });
+                }
+                await syncSubmissionToFirebase(sub);
+                renderTeacherTable();
+                btn.textContent = '✅ Đã lưu điểm!';
+                setTimeout(() => { btn.textContent = '💾 Lưu Điểm Chính Thức'; }, 1500);
+            } finally {
+                btn.disabled = false;
+            }
+        });
 
         document.getElementById('btnRegradeSubmission')?.addEventListener('click', async () => {
             const { geminiKey } = getSysConfig();
             const btn = document.getElementById('btnRegradeSubmission');
             btn.disabled = true;
-            btn.textContent = 'Đang chấm lại...';
             try {
                 const r = await fetch(`/api/regrade/${encodeURIComponent(sub.submission_id)}`, {
                     method: 'POST',
@@ -983,6 +1248,7 @@ function doPost(e) {
                 });
                 const d = await r.json();
                 if (d.status === 'ok') {
+                    d.record.teacher_eval = sub.teacher_eval || null;
                     await syncSubmissionToFirebase(d.record);
                     await loadTeacherSubmissions();
                     openDetailModal(d.record);
@@ -992,6 +1258,302 @@ function doPost(e) {
             }
         });
 
+        // --- Sub-tabs switching with lazy loaders ---
+        let gerberLoaded = false, bomLoaded = false, projLoaded = false;
+        const loadImagesTab = async () => {
+            const container = document.getElementById('studioImagesContainer');
+            const items = [
+                ...(sub.files?.schematic || []).map(f => ({ ...f, title: '📐 Sơ đồ nguyên lý (SV)' })),
+                ...(sub.files?.layout || []).map(f => ({ ...f, title: '🖥️ Sơ đồ PCB Layout (SV)' }))
+            ];
+            if (!items.length) {
+                container.innerHTML = '<div style="color:var(--text-subtle); font-size:0.84rem;">Sinh viên chưa nộp file ảnh Schematic / Layout.</div>';
+                return;
+            }
+            const cardsHtml = [];
+            for (const item of items) {
+                let imgSrc = '';
+                const fetched = await fetchSubmissionFileBytes(item);
+                if (fetched) {
+                    const blob = new Blob([fetched.buffer], { type: fetched.mimeType || 'image/png' });
+                    imgSrc = URL.createObjectURL(blob);
+                } else if (item.fileId) {
+                    imgSrc = `https://drive.google.com/thumbnail?id=${encodeURIComponent(item.fileId)}&sz=w1600`;
+                }
+                cardsHtml.push(`
+                    <div class="viewer-img-card">
+                        <div style="display:flex; justify-content:space-between; font-size:0.78rem; font-weight:700; margin-bottom:4px;">
+                            <span>${escapeHtml(item.title)}: ${escapeHtml(item.orig_name || '')}</span>
+                            ${item.fileUrl ? `<a href="${escapeHtml(item.fileUrl)}" target="_blank" style="color:var(--accent-blue);">Drive ↗</a>` : ''}
+                        </div>
+                        ${imgSrc
+                            ? `<img src="${imgSrc}" onclick="document.getElementById('zoomedImgTag').src=this.src; document.getElementById('imageZoomModal').style.display='flex';">`
+                            : `<div style="padding:1rem; background:#f1f5f9; border-radius:6px; font-size:0.8rem;">Không tải được ảnh trực tiếp. Hãy mở Google Drive để xem.</div>`
+                        }
+                    </div>
+                `);
+            }
+            container.innerHTML = cardsHtml.join('');
+        };
+
+        const loadGerberTab = async () => {
+            if (gerberLoaded) return;
+            gerberLoaded = true;
+            const statusEl = document.getElementById('gbStatusBanner');
+            const canvas = document.getElementById('studioGerberCanvas');
+            const layerBox = document.getElementById('gbLayerCheckboxes');
+            const gFiles = sub.files?.gerber || [];
+            if (!gFiles.length) {
+                statusEl.textContent = 'Sinh viên chưa nộp file Gerber.';
+                return;
+            }
+            statusEl.textContent = '⏳ Đang tải và giải mã các lớp Gerber RS-274X & NC Drill...';
+            const viewer = new GerberCanvasViewer(canvas, {
+                onCoords: (pt) => {
+                    document.getElementById('gbCoordReadout').textContent = `X: ${pt.x.toFixed(2)} mm, Y: ${pt.y.toFixed(2)} mm`;
+                },
+                onMeasure: (m) => {
+                    const mb = document.getElementById('gbMeasureBanner');
+                    if (!m) { mb.textContent = '📏 Nhấn điểm thứ 2 trên mạch để đo khoảng cách...'; return; }
+                    mb.textContent = `📏 Khoảng cách đo: ${m.d.toFixed(2)} mm (${(m.d / 0.0254).toFixed(1)} mil) | ΔX = ${m.dx.toFixed(2)} mm, ΔY = ${m.dy.toFixed(2)} mm`;
+                }
+            });
+
+            let layers = [];
+            const rawEntries = [];
+            for (const gf of gFiles) {
+                const fetched = await fetchSubmissionFileBytes(gf);
+                if (!fetched) continue;
+                const name = (fetched.fileName || gf.orig_name || '').toLowerCase();
+                if (name.endsWith('.zip')) {
+                    const zl = await viewer.loadFromZipBlob(fetched.buffer);
+                    layers.push(...zl);
+                } else {
+                    const txt = new TextDecoder('latin-1').decode(fetched.buffer);
+                    rawEntries.push({ name: gf.orig_name || fetched.fileName, text: txt });
+                }
+            }
+            if (rawEntries.length) {
+                layers = await viewer.loadFromFiles(rawEntries);
+            }
+
+            if (!layers.length) {
+                statusEl.innerHTML = '<span style="color:#dc2626;">⚠️ Chưa đọc được lớp Gerber online (hãy cập nhật Code.gs phiên bản mới nhất có <code>action=getFile</code> và Deploy New Version, hoặc mở file trực tiếp trên Google Drive).</span>';
+                return;
+            }
+
+            const w = (viewer.bounds.maxX - viewer.bounds.minX).toFixed(2);
+            const h = (viewer.bounds.maxY - viewer.bounds.minY).toFixed(2);
+            statusEl.innerHTML = `<span style="color:#059669; font-weight:700;">✓ Đã nạp ${layers.length} lớp Gerber/Drill | Kích thước đo được: ${w} × ${h} mm</span>`;
+
+            const renderLayerToggles = () => {
+                layerBox.innerHTML = viewer.layers.map((ly, i) => `
+                    <label class="gerber-layer-item">
+                        <input type="checkbox" data-ly-idx="${i}" ${ly.visible ? 'checked' : ''}>
+                        <span class="gerber-color-dot" style="background:${ly.color};"></span>
+                        <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="${escapeHtml(ly.filename)}">${escapeHtml(ly.label)}</span>
+                    </label>
+                `).join('');
+                layerBox.querySelectorAll('input[type="checkbox"]').forEach(cb => {
+                    cb.addEventListener('change', () => {
+                        viewer.layers[Number(cb.dataset.lyIdx)].visible = cb.checked;
+                        viewer.render();
+                    });
+                });
+            };
+            renderLayerToggles();
+
+            document.getElementById('gbBtnFit').onclick = () => viewer.fitBoard();
+            document.getElementById('gbBtnZoomIn').onclick = () => { viewer.scale *= 1.25; viewer.render(); };
+            document.getElementById('gbBtnZoomOut').onclick = () => { viewer.scale *= 0.8; viewer.render(); };
+            document.getElementById('gbBtnFlip').onclick = (e) => {
+                viewer.flipX = !viewer.flipX;
+                e.target.classList.toggle('active', viewer.flipX);
+                viewer.fitBoard();
+            };
+            document.getElementById('gbBtnMeasure').onclick = (e) => {
+                viewer.measureMode = !viewer.measureMode;
+                viewer.measurePts = [];
+                e.target.classList.toggle('active', viewer.measureMode);
+                const mb = document.getElementById('gbMeasureBanner');
+                mb.style.display = viewer.measureMode ? 'block' : 'none';
+                mb.textContent = '📏 Chế độ đo: Nhấn 2 điểm bất kỳ trên mạch để đo khoảng cách (mm / mil).';
+                canvas.style.cursor = viewer.measureMode ? 'crosshair' : 'grab';
+                viewer.render();
+            };
+            document.getElementById('gbPresetAll').onclick = () => { viewer.layers.forEach(l => l.visible = true); renderLayerToggles(); viewer.render(); };
+            document.getElementById('gbPresetTop').onclick = () => {
+                viewer.layers.forEach(l => l.visible = l.key.startsWith('top') || l.key === 'outline' || l.key === 'drill');
+                renderLayerToggles(); viewer.render();
+            };
+            document.getElementById('gbPresetBot').onclick = () => {
+                viewer.layers.forEach(l => l.visible = l.key.startsWith('bot') || l.key === 'outline' || l.key === 'drill');
+                renderLayerToggles(); viewer.render();
+            };
+        };
+
+        const loadBomTab = async () => {
+            if (bomLoaded) return;
+            bomLoaded = true;
+            const bomItem = (sub.files?.bom || [])[0];
+            const tableBox = document.getElementById('bomTableContainer');
+            const sheetTabsBox = document.getElementById('bomSheetTabs');
+            const matchBar = document.getElementById('bomFootprintMatchBar');
+            const bomMeta = g.metrics?.bom || {};
+
+            const matched = bomMeta.matched_parts || [];
+            const missing = bomMeta.missing_parts || [];
+            matchBar.innerHTML = `
+                <span class="badge badge-easy">✓ Khớp (${matched.length}): ${escapeHtml(matched.join(', ') || 'Không')}</span>
+                ${missing.length ? `<span class="badge badge-hard" style="margin-left:6px;">⚠ Chưa thấy (${missing.length}): ${escapeHtml(missing.join(', '))}</span>` : ''}
+            `;
+
+            let sheetsMap = null;
+            let rawFetched = null;
+            if (bomItem) {
+                rawFetched = await fetchSubmissionFileBytes(bomItem);
+                if (rawFetched && window.XLSX) {
+                    try {
+                        const wb = window.XLSX.read(rawFetched.buffer, { type: 'array' });
+                        sheetsMap = {};
+                        wb.SheetNames.forEach(sn => {
+                            const rows = window.XLSX.utils.sheet_to_json(wb.Sheets[sn], { header: 1, defval: '' })
+                                .filter(r => r.some(c => String(c).trim() !== ''));
+                            if (rows.length) sheetsMap[sn] = rows;
+                        });
+                    } catch (_) {}
+                }
+            }
+
+            if (!sheetsMap && (bomMeta.preview_rows || []).length) {
+                sheetsMap = { 'BoM': bomMeta.preview_rows };
+            }
+
+            if (!sheetsMap || !Object.keys(sheetsMap).length) {
+                tableBox.innerHTML = '<div style="padding:1rem; color:var(--text-subtle);">Không có dữ liệu bảng BoM Excel để hiển thị.</div>';
+                return;
+            }
+
+            const sheetNames = Object.keys(sheetsMap);
+            let activeSheet = sheetNames[0];
+            const renderSheet = () => {
+                const rows = sheetsMap[activeSheet] || [];
+                const q = (document.getElementById('bomSearchFilter')?.value || '').trim().toLowerCase();
+                const header = rows[0] || [];
+                const body = rows.slice(1).filter(r => !q || r.some(c => String(c).toLowerCase().includes(q)));
+                tableBox.innerHTML = `
+                    <table class="data-table" style="font-size:0.78rem;">
+                        <thead><tr><th>#</th>${header.map(h => `<th>${escapeHtml(h)}</th>`).join('')}</tr></thead>
+                        <tbody>${body.map((r, i) => `<tr><td>${i + 1}</td>${r.map(c => `<td>${escapeHtml(c)}</td>`).join('')}</tr>`).join('')}</tbody>
+                    </table>
+                `;
+            };
+
+            sheetTabsBox.innerHTML = sheetNames.map(sn => `
+                <button type="button" class="btn-secondary bom-sheet-btn" data-sheet="${escapeHtml(sn)}" style="padding:3px 9px; font-size:0.76rem; ${sn === activeSheet ? 'border-color:#2563eb; background:#eff6ff; color:#1d4ed8;' : ''}">${escapeHtml(sn)}</button>
+            `).join('');
+            sheetTabsBox.querySelectorAll('.bom-sheet-btn').forEach(b => {
+                b.addEventListener('click', () => {
+                    activeSheet = b.dataset.sheet;
+                    sheetTabsBox.querySelectorAll('.bom-sheet-btn').forEach(x => x.style.cssText = 'padding:3px 9px; font-size:0.76rem;');
+                    b.style.cssText = 'padding:3px 9px; font-size:0.76rem; border-color:#2563eb; background:#eff6ff; color:#1d4ed8;';
+                    renderSheet();
+                });
+            });
+            document.getElementById('bomSearchFilter').oninput = renderSheet;
+            document.getElementById('btnDownloadBomFile').onclick = () => {
+                if (rawFetched) {
+                    const blob = new Blob([rawFetched.buffer], { type: rawFetched.mimeType });
+                    const a = document.createElement('a');
+                    a.href = URL.createObjectURL(blob);
+                    a.download = rawFetched.fileName || bomItem.orig_name || 'BoM.xlsx';
+                    a.click();
+                } else if (bomItem?.fileUrl) {
+                    window.open(bomItem.fileUrl, '_blank');
+                }
+            };
+            renderSheet();
+        };
+
+        const loadProjectTab = async () => {
+            if (projLoaded) return;
+            projLoaded = true;
+            const box = document.getElementById('studioProjectFilesContainer');
+            const projMeta = g.metrics?.project || {};
+            const slots = sub.files || {};
+            const labels = {
+                schematic: '1. Ảnh Sơ đồ nguyên lý',
+                layout: '2. Ảnh PCB Layout',
+                bom: '3. File Excel BoM',
+                gerber: '4. File Gerber & NC Drill',
+                project: '5. File Project Altium gốc'
+            };
+            const listHtml = Object.keys(labels).map(k => {
+                const arr = slots[k] || [];
+                return `
+                    <div style="background:#fff; border:1px solid var(--border-color); border-radius:8px; padding:0.65rem 0.85rem; margin-bottom:0.55rem;">
+                        <strong>${labels[k]}</strong>
+                        ${arr.length ? arr.map(f => `
+                            <div style="display:flex; justify-content:space-between; align-items:center; margin-top:4px; font-size:0.8rem; color:var(--text-muted);">
+                                <span>📄 ${escapeHtml(f.orig_name || f.saved_name)} (${f.size_kb || '?'} KB)</span>
+                                <div style="display:flex; gap:8px;">
+                                    ${f.fileUrl ? `<a href="${escapeHtml(f.fileUrl)}" target="_blank" style="color:var(--accent-blue); font-weight:600;">Mở Drive ↗</a>` : ''}
+                                    ${(f.rel_path || f.fileId) ? `<button type="button" class="btn-secondary btn-dl-slot-file" data-slot="${k}" data-name="${escapeHtml(f.orig_name)}" style="padding:2px 8px; font-size:0.74rem;">📥 Tải về</button>` : ''}
+                                </div>
+                            </div>
+                        `).join('') : '<div style="color:var(--text-subtle); font-size:0.78rem; margin-top:3px;">Chưa nộp</div>'}
+                    </div>
+                `;
+            }).join('');
+
+            box.innerHTML = `
+                <div style="background:#fff; border:1px solid var(--border-color); border-radius:8px; padding:0.7rem 0.85rem; margin-bottom:0.7rem;">
+                    <strong>Cấu trúc Project Altium phát hiện (${(projMeta.files_found || []).length} file):</strong>
+                    <div style="margin-top:4px; display:flex; gap:6px; flex-wrap:wrap;">
+                        <span class="badge ${projMeta.has_prjpcb ? 'badge-easy' : 'badge-hard'}">.PrjPcb ${projMeta.has_prjpcb ? '✓' : '✕'}</span>
+                        <span class="badge ${projMeta.has_schdoc ? 'badge-easy' : 'badge-hard'}">.SchDoc ${projMeta.has_schdoc ? '✓' : '✕'}</span>
+                        <span class="badge ${projMeta.has_pcbdoc ? 'badge-easy' : 'badge-hard'}">.PcbDoc ${projMeta.has_pcbdoc ? '✓' : '✕'}</span>
+                        <span class="badge ${projMeta.naming_ok ? 'badge-easy' : 'badge-medium'}">Tên SV ${projMeta.naming_ok ? '✓' : 'Chưa rõ'}</span>
+                    </div>
+                    ${(projMeta.files_found || []).length ? `<div style="margin-top:6px; font-family:'Fira Code', monospace; font-size:0.74rem; color:var(--text-muted);">${projMeta.files_found.map(escapeHtml).join(' • ')}</div>` : ''}
+                </div>
+                ${listHtml}
+            `;
+
+            box.querySelectorAll('.btn-dl-slot-file').forEach(btn => {
+                btn.addEventListener('click', async () => {
+                    const item = (slots[btn.dataset.slot] || []).find(x => x.orig_name === btn.dataset.name);
+                    if (!item) return;
+                    const fetched = await fetchSubmissionFileBytes(item);
+                    if (fetched) {
+                        const blob = new Blob([fetched.buffer], { type: fetched.mimeType });
+                        const a = document.createElement('a');
+                        a.href = URL.createObjectURL(blob);
+                        a.download = fetched.fileName || item.orig_name;
+                        a.click();
+                    } else if (item.fileUrl) {
+                        window.open(item.fileUrl, '_blank');
+                    }
+                });
+            });
+        };
+
+        document.querySelectorAll('.studio-subtab').forEach(tabBtn => {
+            tabBtn.addEventListener('click', () => {
+                const target = tabBtn.dataset.st;
+                document.querySelectorAll('.studio-subtab').forEach(b => b.classList.toggle('active', b === tabBtn));
+                document.querySelectorAll('.st-pane').forEach(p => { p.style.display = (p.id === `st-pane-${target}`) ? 'block' : 'none'; });
+                if (target === 'gerber') loadGerberTab();
+                if (target === 'bom') loadBomTab();
+                if (target === 'project') loadProjectTab();
+            });
+        });
+
+        document.getElementById('chkCompareWithExam')?.addEventListener('change', (e) => {
+            document.getElementById('studioRefCompareBox').style.display = e.target.checked ? 'grid' : 'none';
+        });
+
+        loadImagesTab();
         modal.style.display = 'flex';
     }
 
@@ -1087,9 +1649,11 @@ function doPost(e) {
                 alert('Chưa có dữ liệu để xuất CSV!');
                 return;
             }
-            let csv = '\uFEFFSTT,Mã SV,Họ và Tên,Học phần,Đề thi,Điểm (Thang 10),Điểm (Thang 100),Trạng thái,Link Google Drive,Thời gian nộp\r\n';
+            let csv = '\uFEFFSTT,Mã SV,Họ và Tên,Học phần,Đề thi,Đề xuất IPC,Điểm GV Chốt (Thang 10),Schematic (/2),Footprint (/2.5),Đi dây (/2.5),Clearance (/1.5),Hồ sơ (/1.5),Trạng thái,Nhận xét GV,Link Google Drive,Thời gian nộp\r\n';
             state.cachedSubmissions.forEach((s, i) => {
                 const g = s.grade || {};
+                const te = s.teacher_eval || {};
+                const rb = te.rubric || {};
                 const row = [
                     i + 1,
                     `'${s.student_id}`,
@@ -1097,8 +1661,14 @@ function doPost(e) {
                     '7090324 - Thiết kế mạch in',
                     `Đề 0${s.exam_id} (Mã ${s.exam_code || ''})`,
                     g.score_10 ?? 0,
-                    g.score_100 ?? 0,
-                    g.status || '',
+                    te.total_score !== undefined ? te.total_score : '',
+                    rb.sch ?? '',
+                    rb.fp ?? '',
+                    rb.route ?? '',
+                    rb.clear ?? '',
+                    rb.docs ?? '',
+                    te.status || 'Chờ chấm',
+                    te.remark || '',
                     s.drive_folder_url || COURSE_INFO.driveFolderUrl,
                     s.submitted_at ? new Date(s.submitted_at).toLocaleString('vi-VN') : ''
                 ];

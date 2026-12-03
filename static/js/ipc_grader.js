@@ -206,7 +206,7 @@ class IPCAutoGrader {
             res.ok = true;
             res.columns_found = headers.filter(Boolean);
             res.row_count = dataRows.length;
-            res.preview_rows = [headers, ...dataRows.slice(0, 10)];
+            res.preview_rows = [headers, ...dataRows.slice(0, 150)];
 
             const hLow = headers.join(' | ').toLowerCase();
             res.has_designator = /(designator|refdes|ky hieu|ten linh kien)/.test(hLow);
