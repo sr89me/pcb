@@ -4,8 +4,10 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+    <meta http-equiv="Pragma" content="no-cache">
+    <meta http-equiv="Expires" content="0">
     <title>Kiểm tra thực hành Thiết kế mạch in - 7090324</title>
-    <link rel="stylesheet" href="static/css/styles.css?v=20261203_v2">
+    <link rel="stylesheet" href="static/css/styles.css?v=20261203_v3">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Fira+Code:wght@400;500;600&display=swap" rel="stylesheet">
@@ -36,20 +38,10 @@
                 <div class="form-group">
                     <label for="inputStudentId">Mã Sinh Viên <span style="color:red">*</span></label>
                     <input type="text" id="inputStudentId" class="form-control" placeholder="Ví dụ: 2421060123" required>
-                </div>
-                <div class="form-group">
-                    <label for="inputLoginExam">Đề thi được giao</label>
-                    <select id="inputLoginExam" class="form-control">
-                        <option value="1">Đề 01: Mạch nguồn xung LM2596 (60×40 mm)</option>
-                        <option value="2">Đề 02: Module 2 MOSFET AOD4184 (68×30 mm)</option>
-                        <option value="3">Đề 03: Rơle thời gian NE555 5V/10A (68×30 mm)</option>
-                        <option value="4">Đề 04: Mạch nửa cầu LM5104 (60×40 mm)</option>
-                        <option value="5">Đề 05: Điều áp xoay chiều Triac (60×40 mm)</option>
-                        <option value="6">Đề 06: Bộ tạo xung PWM TL494 (60×40 mm)</option>
-                    </select>
+                    <div id="loginExamPreview" style="margin-top:6px; font-size:0.78rem; color:var(--accent-blue); font-weight:600; min-height:18px;"></div>
                 </div>
                 <button type="submit" class="btn-primary" style="width:100%; padding:0.85rem; font-size:0.98rem;">
-                    Bắt Đầu Làm Bài &amp; Nộp File →
+                    Nhận Đề Thi &amp; Vào Làm Bài →
                 </button>
             </form>
         </div>
@@ -61,7 +53,7 @@
             <div class="modal-header">
                 <div style="font-size: 2rem; margin-bottom: 0.4rem;">🔑</div>
                 <h2>Trang Quản Lý Giảng Viên</h2>
-                <p>Nhập Mã PIN Giảng Viên để theo dõi kết quả lớp và cấu hình đồng bộ từ xa</p>
+                <p>Nhập Mã PIN Giảng Viên để kiểm tra, chấm điểm theo chuẩn IPC và theo dõi kết quả lớp</p>
             </div>
             <form id="teacherPinForm" style="margin-top: 1rem;">
                 <div class="form-group">
@@ -87,18 +79,15 @@
         </div>
 
         <nav class="nav-tabs">
-            <button class="nav-tab active" data-target="workspace">📤 Nộp Bài &amp; Đánh Giá Chuẩn IPC</button>
+            <button class="nav-tab active" data-target="workspace">📝 Đề Thi &amp; Nộp Bài</button>
             <button class="nav-tab" data-target="ipc-standards">📐 Chuẩn IPC &amp; Công Cụ Tính</button>
-            <button class="nav-tab" data-target="teacher" style="color: var(--accent-amber);">🔑 Giảng Viên</button>
+            <button class="nav-tab" data-target="teacher" style="color: var(--accent-amber);">🔑 Giảng Viên (Chấm Điểm)</button>
         </nav>
 
         <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-            <span id="cloudStatusBadge" class="badge badge-medium" style="cursor:pointer; padding:5px 10px;" title="Trạng thái đồng bộ Cloud Realtime (Nhấn để đồng bộ)">☁️ Cloud: Đang kết nối...</span>
-            <a id="driveStatusBadge" href="https://drive.google.com/drive/folders/1skEPjSOQSnhoEoO1HF1t1QeWq1Q_lfgt?usp=sharing" target="_blank" class="badge badge-easy" style="text-decoration:none; padding:5px 10px;" title="Mở thư mục Google Drive lưu bài của lớp">
-                📁 Drive Lưu Trữ Lớp
-            </a>
+            <span id="cloudStatusBadge" class="badge badge-medium" style="cursor:pointer; padding:5px 10px;" title="Trạng thái đồng bộ Cloud Realtime">☁️ Cloud: Đang kết nối...</span>
             <button id="btnPrintPdfReport" class="btn-primary" style="background:linear-gradient(135deg, #d97706, #b45309); padding:0.45rem 0.9rem; font-size:0.8rem;">
-                🖨️ Xuất Báo Cáo PDF
+                🖨️ In Phiếu Xác Nhận
             </button>
             <div class="user-profile">
                 <div class="user-avatar" id="studentAvatar">SV</div>
@@ -114,21 +103,21 @@
     <!-- MAIN CONTENT -->
     <main class="main-container no-print">
 
-        <!-- TAB 1: WORKSPACE ĐỀ THI & UPLOAD 5 Ô -->
+        <!-- TAB 1: WORKSPACE ĐỀ THI ĐƯỢC GIAO & UPLOAD 5 Ô -->
         <section id="workspace" class="tab-content active">
             <div class="pcb-workspace-grid">
 
-                <!-- Left Sidebar: 6 Midterm Exams -->
+                <!-- Left Sidebar: Assigned Exam Card ONLY -->
                 <aside class="ws-sidebar">
                     <div class="ws-sidebar-header">
-                        <span>Đề Thi Giữa Kỳ (01 – 06)</span>
+                        <span>Đề Thi Được Giao</span>
                         <span class="badge badge-blue">7090324</span>
                     </div>
-                    <div class="ws-lab-list" id="wsExamListSidebar">
-                        <!-- Rendered dynamically -->
+                    <div style="padding: 0.9rem;" id="assignedExamSidebarInfo">
+                        <!-- Rendered dynamically based on MSSV % 7 -->
                     </div>
-                    <div style="padding: 0.75rem; border-top: 1px solid var(--border-color); background:#f8fafc; font-size:0.75rem; color:var(--text-muted);">
-                        <div><strong>Thư mục Drive sẽ tạo:</strong></div>
+                    <div style="padding: 0.75rem 0.9rem; border-top: 1px solid var(--border-color); background:#f8fafc; font-size:0.75rem; color:var(--text-muted);">
+                        <div><strong>Thư mục Google Drive lưu bài:</strong></div>
                         <code id="sidebarTargetFolderPreview" style="display:block; margin-top:4px; color:#0f766e; word-break:break-all; font-family:'Fira Code', monospace;">...</code>
                     </div>
                 </aside>
@@ -184,7 +173,7 @@
                                     </table>
                                 </div>
                                 <div class="constraint-box">
-                                    <strong style="color:var(--accent-blue);">📌 Ràng buộc &amp; Tiêu chí chuẩn IPC:</strong>
+                                    <strong style="color:var(--accent-blue);">📌 Ràng buộc &amp; Tiêu chí thiết kế IPC:</strong>
                                     <ul id="examConstraintsList"></ul>
                                 </div>
                             </div>
@@ -204,7 +193,7 @@
                             <div>
                                 <h3 style="font-size:1.1rem; color:var(--text-main);">📂 Khu Vực Upload Hồ Sơ Thiết Kế Altium (5 Hạng Mục Bắt Buộc)</h3>
                                 <p style="font-size:0.82rem; color:var(--text-muted);">
-                                    Chọn hoặc kéo-thả đúng file vào từng ô dưới đây. Thư mục <strong id="inlineFolderNamePreview">Tên_MSSV</strong> sẽ được tạo tự động trên Google Drive để lưu trữ và chấm điểm theo chuẩn IPC.
+                                    Chọn hoặc kéo-thả đúng file vào từng ô dưới đây. Thư mục <strong id="inlineFolderNamePreview">Tên_MSSV</strong> sẽ được tạo tự động trên Google Drive để lưu trữ bài làm của bạn.
                                 </p>
                             </div>
                             <button type="button" id="btnClearAllUploads" class="btn-secondary" style="font-size:0.78rem; color:#dc2626; border-color:#fecaca;">
@@ -311,12 +300,12 @@
                             </div>
                         </div>
 
-                        <!-- Notes & Actions -->
+                        <!-- Notes & Submit Action -->
                         <div style="margin-top: 1rem;">
                             <label for="inputDesignNotes" style="font-size:0.84rem; font-weight:700; color:var(--text-muted); display:block; margin-bottom:4px;">
-                                📝 Ghi chú kỹ thuật của sinh viên (Độ rộng dây nguồn/tín hiệu, Clearance, DRC đã kiểm tra...):
+                                📝 Ghi chú của sinh viên (nếu có):
                             </label>
-                            <textarea id="inputDesignNotes" class="form-control" rows="2" placeholder="Ví dụ: Em thiết kế bo 2 lớp, dây tín hiệu 10 mil, dây nguồn 50 mil, Clearance 10 mil, đã chạy DRC 0 lỗi và phủ đồng GND Top/Bottom..."></textarea>
+                            <textarea id="inputDesignNotes" class="form-control" rows="2" placeholder="Ví dụ: Em thiết kế bo 2 lớp, dây tín hiệu 10 mil, dây nguồn 50 mil, Clearance 10 mil, đã kiểm tra DRC 0 lỗi..."></textarea>
                         </div>
 
                         <!-- Progress Box -->
@@ -332,23 +321,19 @@
 
                         <div style="display:flex; gap:10px; flex-wrap:wrap; margin-top:1.1rem; align-items:center; justify-content:space-between;">
                             <div style="font-size:0.8rem; color:var(--text-subtle);">
-                                ☁️ Lưu trữ tự động tại Google Drive:
-                                <a href="https://drive.google.com/drive/folders/1skEPjSOQSnhoEoO1HF1t1QeWq1Q_lfgt?usp=sharing" target="_blank" style="color:var(--accent-blue); font-weight:600;">Thư mục GV (7090324)</a>
-                                <span id="gasConfigIndicator" style="margin-left:6px;"></span>
+                                ☁️ Trạng thái lưu trữ Google Drive:
+                                <span id="gasConfigIndicator" style="margin-left:4px;"></span>
                             </div>
                             <div style="display:flex; gap:10px; flex-wrap:wrap;">
-                                <button type="button" id="btnDryRunGrade" class="btn-secondary">
-                                    📊 Kiểm Tra &amp; Chấm Thử (Chuẩn IPC)
-                                </button>
-                                <button type="button" id="btnSubmitToDriveAndGrade" class="btn-primary" style="background:linear-gradient(135deg, #059669, #0d9488); padding:0.75rem 1.35rem;">
-                                    🚀 Nộp Bài Lên Drive &amp; Chấm Điểm
+                                <button type="button" id="btnSubmitToDrive" class="btn-primary" style="background:linear-gradient(135deg, #059669, #0d9488); padding:0.8rem 1.6rem; font-size:0.95rem;">
+                                    🚀 Nộp Bài Lên Google Drive
                                 </button>
                             </div>
                         </div>
                     </div>
 
-                    <!-- IPC Grading Output Container -->
-                    <div id="gradeResultContainer"></div>
+                    <!-- Student Submission Confirmation Box (NO scores shown to student) -->
+                    <div id="studentReceiptContainer"></div>
                 </div>
             </div>
         </section>
@@ -405,12 +390,12 @@
             </div>
         </section>
 
-        <!-- TAB 3: TEACHER DASHBOARD -->
+        <!-- TAB 3: TEACHER DASHBOARD (GRADING & MANAGEMENT) -->
         <section id="teacher" class="tab-content">
             <div class="card-panel">
                 <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:2px solid var(--accent-amber); padding-bottom:0.85rem; margin-bottom:1rem; flex-wrap:wrap; gap:10px;">
                     <div>
-                        <h2 style="font-size:1.25rem; color:var(--text-main);">🔑 TRANG GIẢNG VIÊN: THEO DÕI BÀI THI &amp; CHẤM ĐIỂM CHUẨN IPC</h2>
+                        <h2 style="font-size:1.25rem; color:var(--text-main);">🔑 TRANG GIẢNG VIÊN: KIỂM TRA &amp; CHẤM ĐIỂM CHUẨN IPC</h2>
                         <p style="font-size:0.84rem; color:var(--accent-cyan); font-weight:600;">
                             Giảng viên: ThS. Nguyễn Tiến Sỹ | Học phần: 7090324 - Thiết kế mạch in
                         </p>
@@ -427,8 +412,11 @@
                             </select>
                             <span id="autoRefreshCountdown" style="color:var(--accent-blue); font-weight:700; min-width:22px;"></span>
                         </div>
+                        <button id="btnOpenTeacherTester" class="btn-primary" style="background:#0284c7; font-size:0.8rem;">
+                            🧪 Kiểm Tra &amp; Chấm Thử Bài SV
+                        </button>
                         <button id="btnOpenSystemConfig" class="btn-primary" style="background:#4f46e5; font-size:0.8rem;">
-                            ⚙️ Cài Đặt Drive &amp; Cloud Từ Xa
+                            ⚙️ Cài Đặt Drive &amp; Cloud
                         </button>
                         <button id="btnCopyClassLink" class="btn-primary" style="background:#059669; font-size:0.8rem;">
                             🔗 Copy Link Lớp Học Cho SV
@@ -488,16 +476,61 @@
         </section>
     </main>
 
+    <!-- MODAL KIỂM TRA & CHẤM THỬ DÀNH RIÊNG CHO GIẢNG VIÊN -->
+    <div id="teacherTesterModal" class="modal-overlay" style="display:none;">
+        <div class="modal-card" style="max-width:760px; text-align:left;">
+            <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:2px solid var(--accent-blue); padding-bottom:0.65rem; margin-bottom:1rem;">
+                <div>
+                    <h3 style="font-size:1.15rem; font-weight:800;">🧪 Công Cụ Kiểm Tra &amp; Chấm Thử Bài Thiết Kế (Giảng Viên)</h3>
+                    <div style="font-size:0.8rem; color:var(--text-subtle);">Nạp bộ file của bất kỳ sinh viên nào từ máy hoặc từ Google Drive để phân tích &amp; chấm điểm theo chuẩn IPC</div>
+                </div>
+                <button type="button" id="btnCloseTeacherTester" class="btn-secondary" style="color:#dc2626;">✕ Đóng</button>
+            </div>
+            <div style="display:grid; grid-template-columns: 1fr 1fr 1fr; gap:10px;">
+                <div class="form-group">
+                    <label for="tTestName">Họ tên SV</label>
+                    <input type="text" id="tTestName" class="form-control" placeholder="Nguyễn Văn Bách">
+                </div>
+                <div class="form-group">
+                    <label for="tTestId">Mã SV</label>
+                    <input type="text" id="tTestId" class="form-control" placeholder="2421060123">
+                </div>
+                <div class="form-group">
+                    <label for="tTestExam">Đề thi</label>
+                    <select id="tTestExam" class="form-control">
+                        <option value="1">Đề 01 (LM2596)</option>
+                        <option value="2">Đề 02 (2 MOSFET)</option>
+                        <option value="3">Đề 03 (Rơle NE555)</option>
+                        <option value="4">Đề 04 (LM5104)</option>
+                        <option value="5">Đề 05 (Triac)</option>
+                        <option value="6">Đề 06 (TL494)</option>
+                    </select>
+                </div>
+            </div>
+            <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap:8px; background:#f8fafc; padding:0.75rem; border-radius:8px; border:1px solid var(--border-color); font-size:0.8rem;">
+                <div><strong>1. Ảnh Schematic:</strong><br><input type="file" id="tFileSch" accept="image/*" multiple></div>
+                <div><strong>2. Ảnh Layout:</strong><br><input type="file" id="tFileLay" accept="image/*" multiple></div>
+                <div><strong>3. File BoM Excel:</strong><br><input type="file" id="tFileBom" accept=".xlsx,.xls,.csv"></div>
+                <div><strong>4. File Gerber (.zip/lẻ):</strong><br><input type="file" id="tFileGerber" multiple></div>
+                <div><strong>5. File Project gốc:</strong><br><input type="file" id="tFileProj" multiple></div>
+            </div>
+            <div style="margin-top:0.85rem; display:flex; justify-content:flex-end; gap:8px;">
+                <button type="button" id="btnRunTeacherGrade" class="btn-primary">📊 Chấm Điểm Theo Chuẩn IPC</button>
+            </div>
+            <div id="teacherTesterResult" style="margin-top:1rem;"></div>
+        </div>
+    </div>
+
     <!-- MODAL CẤU HÌNH GOOGLE DRIVE (GAS), FIREBASE & VISION -->
     <div id="systemConfigModal" class="modal-overlay" style="display:none;">
         <div class="modal-card" style="max-width:680px; text-align:left;">
             <div class="modal-header" style="text-align:left; margin-bottom:1rem;">
-                <h2>⚙️ Cài Đặt Google Drive &amp; Đồng Bộ Từ Xa (GitHub Pages)</h2>
-                <p>Cấu hình kết nối thư mục Drive (<code>1skEPjSOQSnhoEoO1HF1t1QeWq1Q_lfgt</code>) và Firebase Realtime Database</p>
+                <h2>⚙️ Cài Đặt Google Drive &amp; Đồng Bộ Từ Xa</h2>
+                <p>Đường dẫn kết nối Google Apps Script (<code>/exec</code>) lưu bài về thư mục <code>1skEPjSOQSnhoEoO1HF1t1QeWq1Q_lfgt</code></p>
             </div>
 
             <div class="form-group">
-                <label for="inputGasUrl">1. Đường dẫn Google Apps Script Web App (Tự tạo folder Tên + MSSV trên Drive):</label>
+                <label for="inputGasUrl">1. Đường dẫn Google Apps Script Web App (link <code>/exec</code>):</label>
                 <div style="display:flex; gap:8px;">
                     <input type="text" id="inputGasUrl" class="form-control" style="font-family:'Fira Code', monospace; font-size:0.82rem;" placeholder="https://script.google.com/macros/s/.../exec">
                     <button type="button" id="btnTestGasConnection" class="btn-secondary" style="white-space:nowrap;">🔍 Test Drive</button>
@@ -507,25 +540,16 @@
 
             <details style="background:#f8fafc; border:1px solid var(--border-color); border-radius:8px; padding:0.75rem 1rem; margin-bottom:1rem; font-size:0.82rem;">
                 <summary style="cursor:pointer; font-weight:700; color:var(--accent-blue);">
-                    📋 Hướng dẫn 2 phút kích hoạt tự động tạo Folder trên Google Drive của thầy
+                    📋 Xem mã Google Apps Script (Code.gs)
                 </summary>
-                <ol style="margin-top:0.5rem; padding-left:1.25rem; line-height:1.65; color:var(--text-muted);">
-                    <li>Mở <a href="https://script.google.com" target="_blank" style="color:var(--accent-blue);">script.google.com</a> bằng đúng tài khoản Google sở hữu thư mục Drive <code>1skEPjSOQSnhoEoO1HF1t1QeWq1Q_lfgt</code>.</li>
-                    <li>Tạo Project mới, dán toàn bộ code trong file <code>PCB_Web_App/google_drive_script/Code.gs</code> (hoặc bấm nút copy bên dưới).</li>
-                    <li>Nhấn <strong>Deploy → New deployment → Web app</strong>, chọn <em>Execute as: Me</em> và <em>Who has access: Anyone</em>.</li>
-                    <li>Copy link <code>.../exec</code> dán vào ô số 1 ở trên và nhấn <strong>Lưu Cấu Hình</strong>.</li>
-                </ol>
-                <button type="button" id="btnCopyGasCode" class="btn-secondary" style="margin-top:6px; font-size:0.78rem;">
+                <button type="button" id="btnCopyGasCode" class="btn-secondary" style="margin-top:8px; font-size:0.78rem;">
                     📋 Copy Mã Google Apps Script (Code.gs)
                 </button>
             </details>
 
             <div class="form-group">
-                <label for="inputFirebaseUrl">2. Firebase Realtime Database URL (Đồng bộ kết quả từ xa qua Internet / GitHub Pages):</label>
+                <label for="inputFirebaseUrl">2. Firebase Realtime Database URL (Đồng bộ kết quả từ xa):</label>
                 <input type="text" id="inputFirebaseUrl" class="form-control" style="font-family:'Fira Code', monospace; font-size:0.82rem;" placeholder="https://fpga-tangnano9k-default-rtdb.asia-southeast1.firebasedatabase.app">
-                <small style="color:var(--text-subtle); display:block; margin-top:3px;">
-                    Mặc định dùng chung Firebase Realtime Database (<code>/pcb_7090324_submissions</code>, tách biệt hoàn toàn với dữ liệu FPGA) để xem kết quả sinh viên từ xa mọi lúc mọi nơi.
-                </small>
             </div>
 
             <div class="form-group">
@@ -559,11 +583,11 @@
         <img id="zoomedImgTag" src="" alt="Preview" style="max-width:94vw; max-height:92vh; border-radius:10px; background:#fff; padding:6px; box-shadow:0 20px 50px rgba(0,0,0,0.5);">
     </div>
 
-    <!-- PRINTABLE PDF REPORT CONTAINER -->
+    <!-- PRINTABLE PDF RECEIPT CONTAINER -->
     <div id="pdfReportContainer" class="print-only"></div>
 
-    <script src="static/js/exams.js?v=20261203_v2"></script>
-    <script src="static/js/ipc_grader.js?v=20261203_v2"></script>
-    <script src="static/js/app.js?v=20261203_v2"></script>
+    <script src="static/js/exams.js?v=20261203_v3"></script>
+    <script src="static/js/ipc_grader.js?v=20261203_v3"></script>
+    <script src="static/js/app.js?v=20261203_v3"></script>
 </body>
 </html>
